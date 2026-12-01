@@ -16,7 +16,8 @@ This project provides a full pipeline for:
 .
 ├── scrape_race_results.py      # Scrapes past race results to MySQL
 ├── scrape_race_card.py         # Scrapes future race cards (entries & odds)
-├── horse_racing_prediction.py  # Feature engineering, model training, prediction & simulation
+├── train_model.py              # Feature engineering, model training
+├── future_race_prediction.py   # prediction & simulation
 ├── tables.sql                  # SQL for all necessary tables
 ├── .env                        # Environment variables (DB credentials)
 └── README.md                   # This file
@@ -92,7 +93,10 @@ python scrape_race_card.py
 ### 3. **Run Model Prediction & Monte Carlo Simulation**
 
 ```bash
-python horse_racing_prediction.py
+python train_model.py
+```
+```bash
+python future_race_prediction.py
 ```
 - Does feature engineering, trains XGBoost models (win/place), predicts for future races, and runs Monte Carlo simulations.
 - Results are written to `race_predictions` (MySQL) and `race_predictions_output.csv`.
