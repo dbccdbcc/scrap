@@ -1,9 +1,9 @@
 -- Table racedates
 CREATE TABLE `racedates` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `RaceDate` DATE DEFAULT NULL,
+  `id` int NOT NULL AUTO_INCREMENT,
+  `RaceDate` date DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1517 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Table race_results
 CREATE TABLE `race_results` (
@@ -34,12 +34,12 @@ CREATE TABLE `race_results` (
   PRIMARY KEY (`id`),
   KEY `fk_race_results_raceDateId` (`raceDateId`),
   CONSTRAINT `fk_race_results_raceDateId` FOREIGN KEY (`raceDateId`) REFERENCES `racedates` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=170242 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=235022 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Table future_races
 CREATE TABLE `future_races` (
   `id` int NOT NULL AUTO_INCREMENT,
-  `race_info` varchar(100) DEFAULT NULL,
+  `race_info` varchar(255) DEFAULT NULL,
   `horse_no` int DEFAULT NULL,
   `horse` varchar(100) DEFAULT NULL,
   `draw_no` int DEFAULT NULL,
@@ -57,18 +57,30 @@ CREATE TABLE `future_races` (
   `track` varchar(100) DEFAULT NULL,
   `going` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=109 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9244 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Table race_predictions (model + simulation output)
-CREATE TABLE `race_predictions` (
+CREATE TABLE `future_predictions_v4` (
+  `id` int NOT NULL,
   `race_date` date DEFAULT NULL,
-  `race_no` bigint DEFAULT NULL,
-  `horse_no` bigint DEFAULT NULL,
-  `horse` text,
-  `win_probability` double DEFAULT NULL,
-  `place_probability` double DEFAULT NULL,
-  `mc_win_pct` double DEFAULT NULL,
-  `mc_2nd_pct` double DEFAULT NULL,
-  `mc_3rd_pct` double DEFAULT NULL,
-  `mc_top3_pct` double DEFAULT NULL
+  `course_raw` varchar(50) DEFAULT NULL,
+  `race_no` int DEFAULT NULL,
+  `horse_no` int DEFAULT NULL,
+  `horse` varchar(100) DEFAULT NULL,
+  `jockey` varchar(100) DEFAULT NULL,
+  `trainer` varchar(100) DEFAULT NULL,
+  `draw_no` int DEFAULT NULL,
+  `act_wt` int DEFAULT NULL,
+  `distance` int DEFAULT NULL,
+  `race_class_raw` varchar(100) DEFAULT NULL,
+  `surface_raw` varchar(100) DEFAULT NULL,
+  `track_raw` varchar(100) DEFAULT NULL,
+  `going_raw` varchar(100) DEFAULT NULL,
+  `win_odds` float DEFAULT NULL,
+  `place_odds` float DEFAULT NULL,
+  `proba_top3` float DEFAULT NULL,
+  `pred_top3` tinyint DEFAULT NULL,
+  `rank_in_race` int DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
