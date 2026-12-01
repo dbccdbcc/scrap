@@ -47,8 +47,8 @@ REQUIRED_ENV = ["DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME"]
 # -----------------------------
 # Race setup
 # -----------------------------
-race_date = "2025-10-04"   
-course = "ST"              # "ST" , "HV"
+race_date = "2026-11-18"   
+course = "HV"              # "ST" , "HV"
 race_range = range(1, 12) if course == "ST" else range(1, 10)
 
 def validate_env() -> None:
@@ -67,7 +67,7 @@ def normalize_race_info(info: str) -> Tuple[Optional[str], Optional[int], Option
     race_class = distance = surface = track = going = None
 
     # Class or Group
-    m = re.search(r'(Class|Group)\s*(\d+)', info, re.IGNORECASE)
+    m = re.search(r'\b(Class|Group)\b\s*(\d+)', info, re.IGNORECASE)
     if m:
         race_class = f"{m.group(1).title()} {m.group(2)}"
 
@@ -85,9 +85,9 @@ def normalize_race_info(info: str) -> Tuple[Optional[str], Optional[int], Option
         surface = m.group(1).upper().replace(" ", "") if m.group(1).upper() != "ALL WEATHER" else "ALL WEATHER"
 
     # Track / Course layout (e.g. "B Course", "C+3 Course")
-    m = re.search(r'((?:[“"])?(?:A|B|C)(?:\+?[\d])?\s*Course)', info, re.IGNORECASE)
+    m = re.search(r'([“"”]?(?:A|B|C)(?:\s*[\+\＋]\s*\d+)?[”"]?\s*Course)',info,re.IGNORECASE)
     if m:
-        track = m.group(1).replace('"', '').replace('“', '').strip().upper()
+        track = re.sub(r'[“”"\s]', '', m.group(0).replace("Course", "")).upper()
 
     # Going
     m = re.search(r'\b(GOOD TO FIRM|GOOD|YIELDING|FIRM|SOFT|WET FAST|SLOW|HEAVY)\b', info, re.IGNORECASE)
@@ -211,7 +211,7 @@ def scrape_race(driver, race_date: str, course: str, race_no: int) -> List[Dict]
     race_info = "N/A"
     try:
         text = soup.get_text(separator="\n", strip=True)
-        match = re.search(r"(Class|Group|Restricted|Griffin)[^\n]*?(?:\d{3,4}\s*m|[Mm])?[^\n]*", text, re.IGNORECASE)
+        match = re.search(r"\b(Class|Group|Restricted|Griffin)\b[^\n]*?(?:\d{3,4}\s*m\b|[Mm]\b)?[^\n]*",text,re.IGNORECASE)
         if match:
             race_info = match.group(0).strip()
     except Exception as e:
@@ -219,7 +219,7 @@ def scrape_race(driver, race_date: str, course: str, race_no: int) -> List[Dict]
     logging.info(f"race_info: {race_info}")
 
     race_class, distance, surface, track, going = normalize_race_info(race_info)
-    logging.info(f"Normalized: class={race_class}, dist={distance}, surface={surface}, track={track}, going={going}")
+    #logging.info(f"Normalized: class={race_class}, dist={distance}, surface={surface}, track={track}, going={going}")
 
     tables = soup.find_all("table")
     target_table = None

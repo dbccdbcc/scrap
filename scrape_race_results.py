@@ -29,7 +29,7 @@ cursor = conn.cursor()
 cursor.execute("SELECT MAX(raceDateId) FROM race_results")
 max_id_in_results = cursor.fetchone()[0] or 0  # fallback to 0 if None
 START_ID = max_id_in_results + 1
-END_ID = START_ID   # or any batch size
+END_ID = START_ID  # or any batch size
 dayRemaining = END_ID-START_ID+1
 
 if START_ID <= max_id_in_results:
@@ -135,7 +135,7 @@ for i, entry in enumerate(race_dates):
 
         if race_exists:
             print(f"🔁 {date_str} {course} R1 exists, checking races 1–11")
-            race_range = range(1, 12) if course == "ST" else range(1, 10)
+            race_range = range(1, 12) if course == "ST" else range(1, 12)
             print(f"{dayRemaining} day(s) left")
             dayRemaining = dayRemaining - 1
             for race_no in race_range:
@@ -154,7 +154,7 @@ for i, entry in enumerate(race_dates):
                         for td in td_elements:
                             lines = td.text.strip().splitlines()
                             for line in lines:
-                                if ("Class" in line or "Group" in line or "Restricted" in line or "Griffin" in line or "Hong" in line) and "M" in line:
+                                if ("Class" in line or "Group" in line or "Restricted" in line or "Griffin" in line or "Hong" or "4 Year Olds"in line) and "M" in line:
                                     race_info = line.strip()
                                     raise StopIteration
                     except StopIteration:

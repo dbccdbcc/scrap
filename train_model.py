@@ -51,8 +51,8 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 
 TARGET = "top3"
 USE_ODDS   = int(os.getenv("USE_ODDS", "1"))
-START_DATE = os.getenv("START_DATE", "2021-09-01")
-END_DATE   = os.getenv("END_DATE",   "2026-08-01")
+START_DATE = os.getenv("START_DATE", "2023-09-01")
+END_DATE   = os.getenv("END_DATE",   "2027-08-01")
 H2H_YEARS  = int(os.getenv("H2H_YEARS", "2"))
 H2H_CACHE  = int(os.getenv("H2H_CACHE", "1"))
 RANK_MODE  = int(os.getenv("RANK_MODE", "1"))
@@ -375,8 +375,8 @@ def main():
     print("🚦 Starting moving-window CV...")
     dates = pd.to_datetime(base["race_date"].dropna().unique())
     months = sorted({pd.Timestamp(d.year, d.month, 1) for d in dates})
-    VAL_MONTHS = 3
-    TRAIN_YEARS_MIN = 3
+    VAL_MONTHS = 1
+    TRAIN_YEARS_MIN = 1
     folds = []
     for i in range(TRAIN_YEARS_MIN*12, len(months)-VAL_MONTHS):
         train_end = months[i]
