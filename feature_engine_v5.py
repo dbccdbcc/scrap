@@ -99,14 +99,17 @@ class FeatureEngine:
                 'horse_class':('hcl',h,c) if c!='UNK' else None,'horse_going':('hg',h,g) if g!='UNK' else None,
                 'draw':('draw',r['course'],d,s,t,draw) if np.isfinite(d) and np.isfinite(draw) and s!='UNK' and t!='UNK' else None,
                 'jockey_course':('jc',j,r['course']) if j else None}
-    def run(self,hist,future=None):
+    def run(self,hist,future=None,emit_history=True,progress=False):
         hist=prepare(hist,True); hist['_history']=True
         if future is not None:
             future=prepare(future,False); future['_history']=False
             allrows=pd.concat([hist,future],ignore_index=True,sort=False)
         else: allrows=hist
         output=[]
-        for day,dayrows in allrows.groupby('race_date',sort=True):
+        groups=allrows.groupby('race_date',sort=True)
+        for step,(day,dayrows) in enumerate(groups,1):
+            if progress and (step==1 or step%100==0 or step==groups.ngroups):
+                print(f'Feature dates: {step}/{groups.ngroups}',flush=True)
             pending=[]
             # Resolve codes only from prior dates; current card codes themselves are safe.
             for (_,course,race_no,is_hist),race in dayrows.groupby(KEY+['_history'],sort=False):
@@ -152,7 +155,7 @@ class FeatureEngine:
                     meta={k:r.get(k) for k in ['id','race_date','course','race_no','horse_no','horse','jockey','trainer','draw_no','act_wt','distance','race_class','surface','track','going','win_odds','place_odds','_history']}
                     if is_hist:
                         p=r['position']; meta.update(win=int(p==1),top3=int(p<=3),relevance=max(0,4-int(p)) if np.isfinite(p) else 0)
-                    output.append({**meta,**{'f_'+k:v for k,v in f.items()}})
+                    if emit_history or not is_hist: output.append({**meta,**{'f_'+k:v for k,v in f.items()}})
                 if is_hist: pending.append(outcomes)
             # No race on this date can influence any feature on this date.
             for outcomes in pending:

@@ -266,7 +266,7 @@ class App:
         b=ttk.Frame(train); b.pack(anchor='w'); self.button(b,'Data audit',lambda:self.model_job('data_audit_v5.py',[])); self.button(b,'Quick test',lambda:self.run_training(True)); self.button(b,'Train full model',lambda:self.run_training(False))
         ttk.Label(train,text='Quick test uses 5 years and 50 trees; both runs save models to outputs/v5.').pack(anchor='w',pady=8)
         ttk.Label(back,text='Saved out-of-sample evaluation',font=('Segoe UI',16,'bold')).pack(anchor='w')
-        b=ttk.Frame(back); b.pack(anchor='w',pady=8); self.button(b,'View backtest',lambda:self.model_job('backtest_v5.py',[])); self.button(b,'Refresh metrics',self.refresh_metrics)
+        b=ttk.Frame(back); b.pack(anchor='w',pady=8); self.button(b,'View backtest',lambda:self.model_job('backtest_v5.py',[])); self.button(b,'Refresh metrics',self.refresh_metrics); self.button(b,'Jockey ablation',self.run_ablation)
         self.metric_tree=ttk.Treeview(back,columns=('model','races','winner','place','precision','ndcg','brier'),show='headings',height=5)
         for key,label,width in [('model','Model',170),('races','Races',65),('winner','Winner',75),('place','Top pick places',105),('precision','Precision@3',95),('ndcg','NDCG@3',85),('brier','Brier',75)]:
             self.metric_tree.heading(key,text=label); self.metric_tree.column(key,width=width,anchor='center')
@@ -278,7 +278,10 @@ class App:
         ttk.Label(f,text='Course').grid(row=1,column=0,sticky='w',padx=8,pady=5); ttk.Combobox(f,textvariable=self.pred_course,values=('ST','HV','ALL'),state='readonly',width=19).grid(row=1,column=1)
         ttk.Checkbutton(pred,text='Write to future_predictions_v5 (V4 remains untouched)',variable=self.write_db).pack(anchor='w')
         b=ttk.Frame(pred); b.pack(anchor='w',pady=10); self.button(b,'Use race card selection',self.copy_card); self.button(b,'Run prediction',self.run_prediction); self.button(b,'Open output folder',self.open_outputs)
-        ttk.Label(pred,text='CSV is always saved. Prediction date must be after the model training end.').pack(anchor='w')
+        ttk.Label(pred,text='CSV + TreeSHAP explanations saved. Historical cache is automatic.').pack(anchor='w')
+
+    def run_ablation(self):
+        self.model_job('jockey_ablation_v51.py',['--validation-start',self.val_start.get(),'--test-start',self.test_start.get(),'--trees',self.trees.get()])
 
     def model_job(self,script,args):
         def action():

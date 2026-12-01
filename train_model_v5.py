@@ -1,5 +1,6 @@
 """Train independent top-three models; compare windows chronologically; save V5 only."""
-import argparse,json
+import argparse,json,os,shutil
+from datetime import datetime
 import numpy as np
 import pandas as pd
 from xgboost import XGBClassifier, XGBRanker
@@ -8,7 +9,7 @@ from feature_engine_v5 import FeatureEngine,matrix,VERSION,KEY
 from model_common_v5 import database,history,metrics,OUT
 
 def classifier(trees):
-    return XGBClassifier(n_estimators=trees,max_depth=5,learning_rate=.04,subsample=.85,colsample_bytree=.85,reg_lambda=5,min_child_weight=5,tree_method='hist',n_jobs=4,random_state=42,eval_metric='logloss')
+    return XGBClassifier(n_estimators=trees,max_depth=5,learning_rate=.04,subsample=.85,colsample_bytree=.85,reg_lambda=5,min_child_weight=5,tree_method='hist',n_jobs=int(os.getenv("V5_THREADS","12")),random_state=42,eval_metric='logloss')
 
 def logit(p):
     p=np.clip(p,1e-6,1-1e-6); return np.log(p/(1-p)).reshape(-1,1)
@@ -29,7 +30,7 @@ def main():
     OUT.mkdir(parents=True,exist_ok=True)
     raw=pd.read_csv(a.csv) if a.csv else history(database()); raw['race_date']=pd.to_datetime(raw.race_date,errors='coerce')
     if a.end_date: raw=raw[raw.race_date<=pd.Timestamp(a.end_date)]
-    z=FeatureEngine().run(raw); z=z.sort_values(KEY+['horse_no']).reset_index(drop=True)
+    z=FeatureEngine().run(raw,progress=True); z=z.sort_values(KEY+['horse_no']).reset_index(drop=True)
     # Exclude implausible/incomplete groups from supervised fitting and evaluation.
     good=z.groupby(KEY).top3.transform('sum').ge(3)&z.groupby(KEY).win.transform('sum').ge(1)&z.groupby(KEY).id.transform('size').ge(3)
     print(f'Excluded {int((~good).sum())} rows from supervised learning (incomplete target groups).',flush=True); z=z[good].copy()
@@ -60,12 +61,17 @@ def main():
     tr=subset(z,ts,best); x=matrix(tr); cols=list(x.columns); clf=classifier(a.trees); clf.fit(x,tr.top3.astype(int)); cp=calibrate(clf.predict_proba(matrix(test,cols))[:,1],cal)
     report={'validation':records,'selected_years':best,'calibration':cal,'test_classifier':metrics(test,cp,cp),'test_start':str(ts.date()),'test_end':str(test.race_date.max().date())}
     # Compare ranker and simple form/market benchmarks on untouched test; not used to select classifier.
-    rank=XGBRanker(n_estimators=a.trees,max_depth=5,learning_rate=.04,tree_method='hist',n_jobs=4,random_state=42,objective='rank:ndcg',eval_metric='ndcg@3')
+    rank=XGBRanker(n_estimators=a.trees,max_depth=5,learning_rate=.04,tree_method='hist',n_jobs=int(os.getenv("V5_THREADS","12")),random_state=42,objective='rank:ndcg',eval_metric='ndcg@3')
     rank.fit(x,tr.relevance.astype(int),group=tr.groupby(KEY,sort=False).size().to_numpy()); rp=rank.predict(matrix(test,cols)); report['test_ranker']=metrics(test,rp)
     report['test_recent_form']=metrics(test,-test.f_finish_mean3.fillna(1.1).to_numpy())
     odds=pd.to_numeric(test.win_odds,errors='coerce'); valid=odds.gt(0).groupby([test[k] for k in KEY]).transform('all')
     if valid.any(): report['test_market_favourite']=metrics(test[valid],-odds[valid].to_numpy())
     print(json.dumps(report,indent=2),flush=True)
+    if (OUT/"manifest.json").exists():
+        backup=OUT/"training_history"/datetime.now().strftime("%Y%m%d_%H%M%S_%f"); backup.mkdir(parents=True)
+        for name in ("manifest.json","backtest.json","window_comparison.csv","top3_model.json","rank_model.json","win_model.json"):
+            if (OUT/name).exists(): shutil.copy2(OUT/name,backup/name)
+        print("Previous model archived:",backup,flush=True)
     # Deployment refit includes the test period only AFTER evaluation is completed.
     cutoff=z.race_date.max()+pd.Timedelta(days=1); final=subset(z,cutoff,best); x=matrix(final); cols=list(x.columns)
     clf=classifier(a.trees); clf.fit(x,final.top3.astype(int)); clf.save_model(str(OUT/'top3_model.json'))
