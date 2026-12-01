@@ -4,6 +4,8 @@ import sys
 import time
 import re
 import argparse
+from datetime import date
+from selenium.common.exceptions import WebDriverException
 import logging
 from contextlib import contextmanager
 from typing import Optional, Tuple, List, Dict
@@ -47,7 +49,7 @@ REQUIRED_ENV = ["DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME"]
 # -----------------------------
 # Race setup
 # -----------------------------
-race_date = "2026-11-18"   
+race_date = ""   
 course = "HV"              # "ST" , "HV"
 race_range = range(1, 12) if course == "ST" else range(1, 10)
 
@@ -196,10 +198,10 @@ def scrape_race(driver, race_date: str, course: str, race_no: int) -> List[Dict]
             break
         except Exception as e:
             last_exception = e
-            logging.warning(f"Attempt {attempt}/3 failed for Race {race_no}: {e}")
+            logging.warning(f"Attempt {attempt}/3 failed for Race {race_no}: {type(e).__name__}")
             polite_sleep(2 * attempt)
     else:
-        raise RuntimeError(f"Failed to load race page after retries: {last_exception}")
+        raise RuntimeError(f"Failed to load race page after retries: {type(last_exception).__name__}")
 
     os.makedirs("pages", exist_ok=True)
     html_file = os.path.join("pages", f"{race_date}_{course}_R{race_no}.html")
@@ -333,6 +335,16 @@ def expand_races(course: str, races_arg: str) -> range:
     return range(1, 12) if course == "ST" else range(1, 10)
 
 def main():
+    args = parse_args()
+    try:
+        if date.fromisoformat(args.date).isoformat() != args.date:
+            raise ValueError()
+    except ValueError:
+        raise SystemExit('Provide --date YYYY-MM-DD')
+    race_date, course = args.date, args.course
+    race_range = expand_races(course, args.races)
+    if not race_range or min(race_range) < 1 or max(race_range) > 12:
+        raise SystemExit('Invalid race range')
     validate_env()
     logging.info(f"Scraping {course} on {race_date}, races {race_range.start}-{race_range.stop - 1}")
 
@@ -351,7 +363,7 @@ def main():
                     logging.warning(f"No rows extracted for Race {race_no}")
             except Exception as e:
                 conn.rollback()
-                logging.exception(f"Error processing Race {race_no}: {e}")
+                logging.error("Error processing Race %s: %s", race_no, type(e).__name__ if isinstance(e, WebDriverException) else str(e).split("Stacktrace:")[0].strip())
                 continue
 
         logging.info(f"Done. Total rows upserted: {total_rows}")
