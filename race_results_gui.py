@@ -41,7 +41,7 @@ class App:
         self.events = queue.Queue()
         self.busy = False
         self.rows = []
-        root.title('HKJC | Horse Racing Manager V5 — Progress update')
+        root.title('HKJC | Horse Racing Manager V5.4 — Live tracking')
         root.geometry('1000x730')
         root.minsize(760, 560)
         style = ttk.Style(root)
@@ -50,7 +50,7 @@ class App:
         style.configure('Treeview', rowheight=25)
         frame = ttk.Frame(root, padding=18)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Horse Racing Manager V5', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Horse Racing Manager V5.4', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='Historical results • Race cards • Model training • Predictions').pack(anchor='w', pady=(2,16))
         self.status = tk.StringVar(value='Ready')
         self.elapsed = tk.StringVar(value='Elapsed: 00:00:00')
@@ -112,6 +112,7 @@ class App:
         self.button(controls, 'Scrape race card', self.run_card)
         ttk.Label(card, text='Writes to future_races. Historical results and master dates are not changed.').pack(anchor='w')
         self.build_model_tabs(tabs)
+        self.build_live_tab(tabs)
         log_header = ttk.Frame(frame)
         log_header.pack(fill='x', pady=(12,4))
         ttk.Label(log_header,text='Activity log',font=('Segoe UI',11,'bold')).pack(side='left')
@@ -228,6 +229,7 @@ class App:
                     failed+=1
                     self.emit(f'Scraper exited with error for {d}')
         self.emit(f'Batch ended: {len(dates)} date(s) selected; {failed} subprocess error(s). Review skipped races and stored counts; completeness is not guaranteed.')
+        self.evaluate_live_worker()
 
     def run_card(self):
         d = self.card_date.get().strip()
@@ -266,7 +268,9 @@ class App:
         b=ttk.Frame(train); b.pack(anchor='w'); self.button(b,'Data audit',lambda:self.model_job('data_audit_v5.py',[])); self.button(b,'Quick test',lambda:self.run_training(True)); self.button(b,'Train full model',lambda:self.run_training(False))
         ttk.Label(train,text='Quick test uses 5 years and 50 trees; both runs save models to outputs/v5.').pack(anchor='w',pady=8)
         ttk.Label(back,text='Saved out-of-sample evaluation',font=('Segoe UI',16,'bold')).pack(anchor='w')
-        b=ttk.Frame(back); b.pack(anchor='w',pady=8); self.button(b,'View backtest',lambda:self.model_job('backtest_v5.py',[])); self.button(b,'Refresh metrics',self.refresh_metrics); self.button(b,'Jockey ablation',self.run_ablation)
+        b=ttk.Frame(back); b.pack(anchor='w',pady=8); self.button(b,'View backtest',lambda:self.model_job('backtest_v5.py',[])); self.button(b,'Refresh metrics',self.refresh_metrics); self.button(b,'Jockey ablation',self.run_ablation); self.button(b,'V5.2 research',self.run_research)
+        research_buttons=ttk.Frame(back); research_buttons.pack(anchor='w',pady=4)
+        self.button(research_buttons,'V5.3 research',self.run_research53); self.button(research_buttons,'Research dashboard',self.research_dashboard)
         self.metric_tree=ttk.Treeview(back,columns=('model','races','winner','place','precision','ndcg','brier'),show='headings',height=5)
         for key,label,width in [('model','Model',170),('races','Races',65),('winner','Winner',75),('place','Top pick places',105),('precision','Precision@3',95),('ndcg','NDCG@3',85),('brier','Brier',75)]:
             self.metric_tree.heading(key,text=label); self.metric_tree.column(key,width=width,anchor='center')
@@ -279,6 +283,96 @@ class App:
         ttk.Checkbutton(pred,text='Write to future_predictions_v5 (V4 remains untouched)',variable=self.write_db).pack(anchor='w')
         b=ttk.Frame(pred); b.pack(anchor='w',pady=10); self.button(b,'Use race card selection',self.copy_card); self.button(b,'Run prediction',self.run_prediction); self.button(b,'Open output folder',self.open_outputs)
         ttk.Label(pred,text='CSV + TreeSHAP explanations saved. Historical cache is automatic.').pack(anchor='w')
+
+    def build_live_tab(self,tabs):
+        live=ttk.Frame(tabs,padding=12); tabs.add(live,text='Prediction History')
+        ttk.Label(live,text='Live prediction history',font=('Segoe UI',16,'bold')).pack(anchor='w')
+        ttk.Label(live,text='Official metrics use the latest snapshot before the Hong Kong meeting date.').pack(anchor='w')
+        b=ttk.Frame(live); b.pack(anchor='w',pady=6)
+        self.button(b,'Evaluate completed races',lambda:self.model_job('prediction_history_v54.py',[]))
+        self.button(b,'Refresh saved report',self.refresh_live)
+        self.button(b,'Open history reports',self.open_live)
+        self.live_note=tk.StringVar(value='No saved live evaluation yet.')
+        ttk.Label(live,textvariable=self.live_note,wraplength=850).pack(anchor='w',pady=4)
+        cols=('date','course','race','runs','status','winner','place','precision')
+        pane=ttk.Frame(live); pane.pack(fill='both',expand=True)
+        self.live_tree=ttk.Treeview(pane,columns=cols,show='headings',height=6)
+        scroll=ttk.Scrollbar(pane,orient='vertical',command=self.live_tree.yview); self.live_tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y'); self.live_tree.pack(side='left',fill='both',expand=True)
+        for key,label,width in zip(cols,['Date','Course','Race','Runs','Status','Winner','Top pick place','Precision@3'],[95,55,45,45,205,65,90,85]):
+            self.live_tree.heading(key,text=label); self.live_tree.column(key,width=width,anchor='center')
+        self.refresh_live()
+
+    def refresh_live(self):
+        import csv
+        path=BASE/'outputs/live_history/race_evaluation.csv'
+        if not path.exists(): return
+        try:
+            with path.open(encoding='utf-8-sig',newline='') as f: rows=list(csv.DictReader(f))
+            self.live_tree.delete(*self.live_tree.get_children())
+            valid=[r for r in rows if r.get('status')=='Evaluated']
+            def pct(r,k): return f"{float(r[k]):.1%}" if r.get(k) else '—'
+            for r in sorted(rows,key=lambda r:(r['race_date'],r['course_raw'],int(r['race_no'])),reverse=True):
+                self.live_tree.insert('','end',values=(r['race_date'],r['course_raw'],r['race_no'],r['runs'],r['status'],pct(r,'winner_accuracy'),pct(r,'top_pick_top3'),pct(r,'precision_at_3')))
+            if valid:
+                parts=[f"{label}: {sum(float(r[k]) for r in valid)/len(valid):.1%}" for k,label in [('winner_accuracy','Winner'),('top_pick_top3','Top pick places'),('precision_at_3','Precision@3')]]
+                self.live_note.set(f'{len(valid)} evaluated / {len(rows)} archived races | '+' | '.join(parts))
+            else: self.live_note.set(f'{len(rows)} archived races; none eligible and complete yet.')
+        except Exception as e: self.live_note.set(f'Cannot read saved report: {e}')
+
+    def open_live(self):
+        path=BASE/'outputs/live_history'; path.mkdir(parents=True,exist_ok=True)
+        try:
+            if sys.platform=='win32': os.startfile(path)
+            else: subprocess.Popen(['open' if sys.platform=='darwin' else 'xdg-open',str(path)])
+        except OSError as e: messagebox.showerror('Open history reports',str(e))
+
+    def evaluate_live_worker(self):
+        try:
+            from prediction_history_v54 import run_evaluation
+            from model_common_v5 import database
+            engine=database()
+            try: report=run_evaluation(engine)
+            finally: engine.dispose()
+            self.emit(f'Live history refreshed: {len(report)} archived races.')
+            self.events.put(('live',None))
+        except Exception as e: self.emit(f'Live history refresh warning: {e}')
+
+    def run_research53(self):
+        self.model_job('research_v53.py',['--validation-start',self.val_start.get(),'--test-start',self.test_start.get(),'--trees',self.trees.get()])
+
+    def research_dashboard(self):
+        import csv
+        root=BASE/'outputs/v53_research'
+        sessions=sorted(p.parent for p in root.glob('*/summary.csv') if (p.parent/'settings.json').exists())
+        if not sessions: return messagebox.showinfo('Research dashboard','Run V5.3 research first.')
+        win=tk.Toplevel(self.root if hasattr(self,'root') else None); win.title('V5.3 research dashboard'); win.geometry('920x500')
+        session=tk.StringVar(value=sessions[-1].name); dim=tk.StringVar(value='All races'); category=tk.StringVar()
+        bar=ttk.Frame(win); bar.pack(fill='x',padx=10,pady=10)
+        sc=ttk.Combobox(bar,textvariable=session,values=[p.name for p in sessions],state='readonly',width=27); sc.pack(side='left')
+        dc=ttk.Combobox(bar,textvariable=dim,values=['All races','course','f_surface','f_distance','f_class_number'],state='readonly',width=20); dc.pack(side='left',padx=5)
+        cc=ttk.Combobox(bar,textvariable=category,state='readonly',width=15); cc.pack(side='left')
+        cols=('experiment','races','winner_accuracy','top_pick_top3','precision_at_3','brier','log_loss')
+        tree=ttk.Treeview(win,columns=cols,show='headings'); tree.pack(fill='both',expand=True,padx=10)
+        for c in cols: tree.heading(c,text=c.replace('_',' ')); tree.column(c,width=120,anchor='center')
+        note=tk.StringVar(); ttk.Label(win,textvariable=note,wraplength=880).pack(pady=8)
+        def refresh(event=None):
+            path=root/session.get(); name='summary.csv' if dim.get()=='All races' else 'race_breakdown.csv'
+            with (path/name).open(newline='',encoding='utf-8') as f: rows=list(csv.DictReader(f))
+            if dim.get()!='All races':
+                rows=[r for r in rows if r['dimension']==dim.get()]; choices=sorted(set(r['category'] for r in rows)); cc['values']=choices
+                if category.get() not in choices: category.set(choices[0] if choices else '')
+                rows=[r for r in rows if r['category']==category.get()]
+            else: cc['values']=[]; category.set('')
+            tree.delete(*tree.get_children())
+            for r in sorted(rows,key=lambda r:float(r['precision_at_3']),reverse=True):
+                vals=[r['experiment'],r['races']]+[f"{float(r[c]):.2%}" for c in cols[2:5]]+[f"{float(r[c]):.5f}" if r.get(c) else 'N/A' for c in cols[5:]]; tree.insert('','end',values=vals)
+            note.set('Research only; ranker and ensemble scores are not probabilities. '+str(path))
+        for widget in (sc,dc,cc): widget.bind('<<ComboboxSelected>>',refresh)
+        refresh()
+
+    def run_research(self):
+        self.model_job('research_v52.py',['--validation-start',self.val_start.get(),'--test-start',self.test_start.get(),'--trees',self.trees.get()])
 
     def run_ablation(self):
         self.model_job('jockey_ablation_v51.py',['--validation-start',self.val_start.get(),'--test-start',self.test_start.get(),'--trees',self.trees.get()])
@@ -295,6 +389,8 @@ class App:
             if code: raise RuntimeError(f'{script} exited with code {code}')
             self.emit(f'Completed: {script}')
             if script in ('train_model_v5.py','backtest_v5.py'): self.events.put(('metrics',None))
+            if script=='prediction_history_v54.py': self.events.put(('live',None))
+            if script=='future_race_prediction_v5.py' and '--write-db' in args: self.evaluate_live_worker()
         self.launch(action,refresh_dates=False,label={'train_model_v5.py':'Model training','data_audit_v5.py':'Data audit','backtest_v5.py':'Backtest','future_race_prediction_v5.py':'Prediction'}.get(script,script))
 
     def run_training(self,quick):
@@ -356,6 +452,8 @@ class App:
                         self.tree.insert('','end',values=(rid,str(d)[:10],races,n,'Results present' if n else 'Missing'),tags=('present' if n else 'missing',))
                     self.tree.tag_configure('missing',foreground='#a3540c')
                     self.summary.set(f'{len(value):,} registered dates  |  {sum(r[2]==0 for r in value):,} missing  |  {sum(r[2] for r in value):,} horse rows')
+                elif kind=='live':
+                    self.refresh_live()
                 elif kind=='metrics':
                     self.refresh_metrics()
                 elif kind=='done':

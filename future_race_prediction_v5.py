@@ -7,10 +7,12 @@ from model_common_v5 import database,history,OUT,read_sql
 from train_model_v5 import calibrate
 from performance_v51 import historical_state
 import time
+from datetime import datetime, timezone
+from prediction_history_v54 import ensure_table, archive, model_hash
 
 OUTPUT=['id','race_date','course_raw','race_no','horse_no','horse','jockey','trainer','draw_no','act_wt','distance','race_class_raw','surface_raw','track_raw','going_raw','win_odds','place_odds','proba_top3','pred_top3','rank_in_race']
 
-def write_db(engine,df,table):
+def write_db(engine,df,table,model_id,stamp):
     from sqlalchemy import text
     if table not in {'future_predictions_v4', 'future_predictions_v5'}:
         raise ValueError('Replacement is restricted to future_predictions_v4 or future_predictions_v5')
@@ -27,9 +29,12 @@ def write_db(engine,df,table):
         storage = conn.execute(text('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=:table'), {'table': table}).scalar()
         if str(storage).upper() != 'INNODB':
             raise RuntimeError('Replacement requires an InnoDB prediction table')
+    ensure_table(engine)
     with engine.begin() as conn:
+        run=archive(conn,records,model_id,stamp)
         conn.execute(text(f'DELETE FROM `{table}`'))
         conn.execute(text(f'INSERT INTO `{table}` ({cols}) VALUES ({vals})'), records)
+    print(f'Archived prediction run {run} ({len(records)} rows).',flush=True)
     print(f'Replaced previous predictions in {table} with {len(records)} new rows.', flush=True)
 
 def main():
@@ -66,7 +71,7 @@ def main():
     frame=frame.sort_values(KEY+['proba_top3','horse_no'],ascending=[True,True,True,False,True]); frame['rank_in_race']=frame.groupby(KEY).cumcount()+1; frame['pred_top3']=(frame.rank_in_race<=3).astype(int)
     for c in ['course','race_class','surface','track','going']: frame[c+'_raw']=frame[c].fillna('UNK')
     frame['horse']=frame.horse.map(horse_name); out=frame[OUTPUT]; path=OUT/f'future_predictions_{day.date()}_{a.course or "ALL"}.csv'; out.to_csv(path,index=False,encoding='utf-8-sig')
-    if a.write_db: write_db(engine,out,a.table)
+    if a.write_db: write_db(engine,out,a.table,model_hash(),datetime.now(timezone.utc).replace(tzinfo=None))
     print(f'Saved {len(out)} predictions to {path}'+(f' and {a.table}' if a.write_db else ''),flush=True)
     print(f'Elapsed: {time.monotonic()-started:.1f}s',flush=True)
 if __name__=='__main__': main()
