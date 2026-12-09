@@ -357,6 +357,16 @@ def main():
                 if rows:
                     upsert_future_races(cursor, rows)
                     conn.commit()
+                    try:
+                        from race_schedule_v541 import capture, save_schedule
+                        from model_common_v5 import database
+                        schedule=capture(driver,race_date,course,race_no)
+                        engine=database()
+                        try: save_schedule(engine,[schedule])
+                        finally: engine.dispose()
+                        logging.info('Saved official race %s schedule (UTC): %s',race_no,schedule['scheduled_utc'])
+                    except Exception as exc:
+                        logging.warning('Race %s schedule unavailable; keeping race card: %s',race_no,str(exc).split('Stacktrace:')[0])
                     total_rows += len(rows)
                     logging.info(f"Upserted {len(rows)} rows for Race {race_no}")
                 else:

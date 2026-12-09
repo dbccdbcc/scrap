@@ -103,7 +103,7 @@ class FeatureEngine:
         hist=prepare(hist,True); hist['_history']=True
         if future is not None:
             future=prepare(future,False); future['_history']=False
-            allrows=pd.concat([hist,future],ignore_index=True,sort=False)
+            allrows=future.reset_index(drop=True) if hist.empty else hist.reset_index(drop=True) if future.empty else pd.concat([hist,future],ignore_index=True,sort=False)
         else: allrows=hist
         output=[]
         groups=allrows.groupby('race_date',sort=True)

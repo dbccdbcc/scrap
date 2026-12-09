@@ -1,4 +1,5 @@
 import os
+import json
 import time
 import sys
 import queue
@@ -35,23 +36,114 @@ def read_dates():
         conn.close()
 
 
+def diagnostic_summary(snapshot):
+    """One row per race, based on the original first-ranked horse."""
+    import pandas as pd
+    key = ['race_date', 'course_raw', 'race_no']
+    first = snapshot.loc[snapshot['rank_in_race'].eq(1)].copy()
+    if first.empty or first.duplicated(key).any() or len(first) != len(snapshot[key].drop_duplicates()):
+        raise ValueError('Snapshot must contain exactly one first-ranked horse per race.')
+    first = first.sort_values(key)
+    out = first[key + ['horse_no', 'horse', 'jockey']].copy()
+    for source, target in [('proba_top3', 'probability_pct'),
+                           ('race_adjusted_probability', 'adjusted_probability_pct'),
+                           ('first_second_gap', 'gap_pp')]:
+        out[target] = pd.to_numeric(first[source], errors='raise') * 100
+    out['agreement'] = first['agreement']
+    out['historical_n'] = pd.to_numeric(first['historical_n'], errors='raise').astype('Int64')
+    out['historical_hit_rate_pct'] = pd.to_numeric(first['historical_hit_rate'], errors='raise') * 100
+    for col in ['prediction_run_id', 'predicted_at_utc', 'model_id', 'ranker_id', 'db_archived']:
+        if col in first:
+            out[col] = first[col]
+    return out.reset_index(drop=True)
+
+
+def write_diagnostic_summary(summary, path):
+    """Write an Excel-compatible CSV, without leaving a partial file on failure."""
+    import tempfile
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix='.diagnostic_', suffix='.tmp', dir=path.parent)
+    os.close(fd)
+    try:
+        summary.to_csv(temp, index=False, encoding='utf-8-sig', float_format='%.8f')
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp): os.unlink(temp)
+    return path
+
+
+# Strict allowlist: never export internal identifiers, experimental probabilities,
+# historical calibration bands, local paths or database status to members.
+CLEAN_DIAGNOSTIC_COLUMNS = [
+    'race_date', 'course_raw', 'race_no', 'horse_no', 'horse', 'jockey',
+    'probability_pct', 'gap_pp', 'agreement',
+]
+
+
+def clean_diagnostic_summary(summary):
+    import pandas as pd
+    import math
+    out = summary.loc[:, CLEAN_DIAGNOSTIC_COLUMNS].copy()
+    key = ['race_date', 'course_raw', 'race_no']
+    if out.empty or out[key].isna().any().any() or out.duplicated(key).any():
+        raise ValueError('Clean export requires one first-ranked horse per race.')
+    for col in ('race_no', 'horse_no'):
+        v = pd.to_numeric(out[col], errors='raise')
+        if not v.map(lambda x: math.isfinite(x) and x > 0 and x == int(x)).all():
+            raise ValueError('Invalid '+col)
+        out[col] = v.astype(int)
+    for col in ('probability_pct', 'gap_pp'):
+        v = pd.to_numeric(out[col], errors='raise')
+        if not v.between(0, 100).all():
+            raise ValueError('Invalid '+col)
+        out[col] = v
+    # Preserve missing/unknown agreement instead of converting it into disagreement.
+    out['agreement'] = out['agreement'].fillna('unknown').astype(str).str.strip().str.lower()
+    if not out['agreement'].isin(['agree', 'disagree', 'unknown']).all():
+        raise ValueError('Unexpected agreement label; review internal diagnostic CSV.')
+    # Protect Excel from formula-like text fields without changing ordinary names.
+    for col in ('horse', 'jockey'):
+        out[col] = out[col].fillna('').astype(str).map(
+            lambda s: "'"+s if s.lstrip().startswith(('=', '+', '-', '@')) or s.startswith(('\t','\r','\n')) else s)
+    return out.sort_values(key).reset_index(drop=True)
+
+
+def clean_diagnostic_target(summary, folder):
+    import pandas as pd
+    days = summary['race_date'].astype(str).str[:10].unique()
+    courses = summary['course_raw'].astype(str).unique()
+    if len(days) != 1 or date.fromisoformat(days[0]).isoformat() != days[0]:
+        raise ValueError('Expected one valid meeting date.')
+    if not set(courses).issubset({'HV','ST'}):
+        raise ValueError('Unexpected course code.')
+    course = courses[0] if len(courses) == 1 else 'ALL'
+    stamps = pd.to_datetime(summary['predicted_at_utc'], utc=True, errors='raise')
+    if stamps.isna().any() or stamps.nunique() != 1:
+        raise ValueError('Expected one valid prediction timestamp.')
+    stamp = stamps.iloc[0].strftime('%Y%m%dT%H%M%S%fZ')
+    return Path(folder) / f'RaceLensHK_Diagnostics_{days[0]}_{course}_{stamp}.csv'
+
+
 class App:
     def __init__(self, root):
         self.root = root
         self.events = queue.Queue()
         self.busy = False
         self.rows = []
-        root.title('HKJC | Horse Racing Manager V5.4 — Live tracking')
-        root.geometry('1000x730')
-        root.minsize(760, 560)
+        root.title('HKJC | Horse Racing Manager V6 — GUI fix 2 (V5.5.1 production)')
+        width = min(1100, max(760, root.winfo_screenwidth()-40))
+        height = min(820, max(600, root.winfo_screenheight()-100))
+        root.geometry(f'{width}x{height}')
+        root.minsize(760, 600)
         style = ttk.Style(root)
         style.theme_use('clam')
         style.configure('TButton', padding=7)
         style.configure('Treeview', rowheight=25)
-        frame = ttk.Frame(root, padding=18)
+        frame = ttk.Frame(root, padding=10)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Horse Racing Manager V5.4', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
-        ttk.Label(frame, text='Historical results • Race cards • Model training • Predictions').pack(anchor='w', pady=(2,16))
+        ttk.Label(frame, text='Horse Racing Manager V6 — GUI fix 2', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Historical results • Race cards • Model training • Predictions').pack(anchor='w', pady=(2,8))
         self.status = tk.StringVar(value='Ready')
         self.elapsed = tk.StringVar(value='Elapsed: 00:00:00')
         self.started_at = None
@@ -61,9 +153,22 @@ class App:
         ttk.Label(status_frame,textvariable=self.status).pack(side='left')
         ttk.Label(status_frame,textvariable=self.elapsed).pack(side='right')
         self.progress = ttk.Progressbar(frame, mode='indeterminate', maximum=100)
-        self.progress.pack(fill='x', pady=(0,12))
-        tabs = ttk.Notebook(frame)
-        tabs.pack(fill='both', expand=True)
+        self.progress.pack(fill='x', pady=(0,6))
+        # The bottom panel has its own fixed pixel allocation. Notebook requested
+        # heights cannot push it out of the window (including Windows DPI scaling).
+        self.split = ttk.Frame(frame)
+        self.split.pack(fill='both', expand=True)
+        self.split.columnconfigure(0, weight=1)
+        self.split.rowconfigure(0, weight=1, minsize=0)
+        self.split.rowconfigure(1, weight=0)
+        self.split.rowconfigure(2, weight=0)
+        tabs = ttk.Notebook(self.split, height=1)
+        self.tabs = tabs
+        tabs.grid(row=0, column=0, sticky='nsew')
+        self.divider = tk.Frame(self.split, height=9, cursor='sb_v_double_arrow', bg='#a8a8a8')
+        self.divider.grid(row=1, column=0, sticky='ew')
+        self.divider.bind('<ButtonPress-1>', self.start_log_drag)
+        self.divider.bind('<B1-Motion>', self.drag_log)
         history = ttk.Frame(tabs, padding=8)
         card = ttk.Frame(tabs, padding=12)
         tabs.add(history, text='Historical Results')
@@ -113,28 +218,111 @@ class App:
         ttk.Label(card, text='Writes to future_races. Historical results and master dates are not changed.').pack(anchor='w')
         self.build_model_tabs(tabs)
         self.build_live_tab(tabs)
-        log_header = ttk.Frame(frame)
-        log_header.pack(fill='x', pady=(12,4))
+        self.build_confidence_tab(tabs)
+        self.log_window = None
+        self.expanded_log = None
+        self.layout_file = BASE / 'outputs' / 'gui_layout_v6_fix2.json'
+        self.desired_log_height = 270
+        self.log_panel = ttk.Frame(self.split, height=270)
+        self.log_panel.grid(row=2, column=0, sticky='nsew')
+        self.log_panel.pack_propagate(False)
+        log_header = ttk.Frame(self.log_panel)
+        log_header.pack(fill='x', pady=(4,4))
         ttk.Label(log_header,text='Activity log',font=('Segoe UI',11,'bold')).pack(side='left')
         ttk.Button(log_header,text='Clear log',command=self.clear_log).pack(side='right')
-        log_frame = ttk.Frame(frame)
+        ttk.Button(log_header,text='Expand log',command=self.expand_log).pack(side='right',padx=(0,6))
+        log_frame = ttk.Frame(self.log_panel)
         log_frame.pack(fill='both',expand=True)
-        self.log = tk.Text(log_frame,height=9,wrap='word',bg='#182332',fg='#e5edf5',font=('Consolas',10),state='disabled')
+        self.log = tk.Text(log_frame,height=15,wrap='word',bg='#182332',fg='#e5edf5',font=('Consolas',10),state='disabled')
         sb2=ttk.Scrollbar(log_frame,command=self.log.yview)
         self.log.configure(yscrollcommand=sb2.set)
         self.log.pack(side='left',fill='both',expand=True)
         sb2.pack(side='right',fill='y')
+        self.split.bind('<Configure>', self.resize_log_panel)
+        root.after_idle(self.restore_log_size)
+        root.after_idle(self.load_latest_diagnostics)
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(100,self.poll)
         self.refresh()
 
+    def restore_log_size(self):
+        try:
+            self.desired_log_height = max(145, int(json.loads(self.layout_file.read_text(encoding='utf-8'))['log_panel_height']))
+        except (OSError, ValueError, TypeError, KeyError):
+            self.desired_log_height = 270
+        self.resize_log_panel()
+
+    def resize_log_panel(self, event=None):
+        height = self.split.winfo_height()
+        if height <= 1: return
+        # Reserve space for both panes; the log remains visible even on a small window.
+        maximum = max(110, height - 210 - 9)
+        actual = min(maximum, max(145, self.desired_log_height))
+        if int(self.log_panel.cget('height')) != actual:
+            self.log_panel.configure(height=actual)
+
+    def start_log_drag(self, event):
+        self.drag_start_y = event.y_root
+        self.drag_start_height = self.log_panel.winfo_height()
+
+    def drag_log(self, event):
+        self.desired_log_height = max(145, min(max(145, self.split.winfo_height()-160), self.drag_start_height + self.drag_start_y - event.y_root))
+        self.resize_log_panel()
+
+    def save_log_size(self):
+        try:
+            self.layout_file.parent.mkdir(parents=True, exist_ok=True)
+            self.layout_file.write_text(json.dumps({'log_panel_height': self.desired_log_height}), encoding='utf-8')
+        except OSError:
+            pass
+
+    def expand_log(self):
+        if self.log_window is not None and self.log_window.winfo_exists():
+            self.log_window.deiconify(); self.log_window.lift(); return
+        win = tk.Toplevel(self.root)
+        self.log_window = win
+        win.title('Horse Racing Manager V6 — Activity log')
+        win.geometry('1000x550')
+        win.minsize(400, 250)
+        bar = ttk.Frame(win, padding=8); bar.pack(fill='x')
+        ttk.Label(bar, text='Activity log (live)', font=('Segoe UI', 11, 'bold')).pack(side='left')
+        ttk.Button(bar, text='Clear log', command=self.clear_log).pack(side='right')
+        pane = ttk.Frame(win, padding=(8,0,8,8)); pane.pack(fill='both', expand=True)
+        text = tk.Text(pane, wrap='word', bg='#182332', fg='#e5edf5', font=('Consolas',10))
+        self.expanded_log = text
+        scroll = ttk.Scrollbar(pane, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y'); text.pack(side='left', fill='both', expand=True)
+        text.insert('1.0', self.log.get('1.0', 'end-1c'))
+        text.configure(state='disabled'); text.see('end')
+        win.protocol('WM_DELETE_WINDOW', self.close_expanded_log)
+
+    def close_expanded_log(self):
+        win = self.log_window
+        self.log_window = self.expanded_log = None
+        if win is not None and win.winfo_exists(): win.destroy()
+
+    def log_views(self):
+        yield self.log
+        if self.expanded_log is not None and self.expanded_log.winfo_exists():
+            yield self.expanded_log
+
+    def append_log(self, value):
+        for widget in self.log_views():
+            widget.configure(state='normal')
+            try:
+                widget.insert('end', value+'\n'); widget.see('end')
+            finally:
+                widget.configure(state='disabled')
+
     def clear_log(self):
         # Runs on the Tk main thread; incoming worker messages continue normally.
-        self.log.configure(state='normal')
-        try:
-            self.log.delete('1.0', 'end')
-        finally:
-            self.log.configure(state='disabled')
+        for widget in self.log_views():
+            widget.configure(state='normal')
+            try:
+                widget.delete('1.0', 'end')
+            finally:
+                widget.configure(state='disabled')
 
     def button(self,parent,label,cmd):
         b=ttk.Button(parent,text=label,command=cmd)
@@ -271,27 +459,187 @@ class App:
         b=ttk.Frame(back); b.pack(anchor='w',pady=8); self.button(b,'View backtest',lambda:self.model_job('backtest_v5.py',[])); self.button(b,'Refresh metrics',self.refresh_metrics); self.button(b,'Jockey ablation',self.run_ablation); self.button(b,'V5.2 research',self.run_research)
         research_buttons=ttk.Frame(back); research_buttons.pack(anchor='w',pady=4)
         self.button(research_buttons,'V5.3 research',self.run_research53); self.button(research_buttons,'Research dashboard',self.research_dashboard)
+        self.button(research_buttons,'V6 place research',lambda:self.model_job('research_v6.py',['--validation-start',self.val_start.get(),'--test-start',self.test_start.get(),'--trees',self.trees.get()]))
         self.metric_tree=ttk.Treeview(back,columns=('model','races','winner','place','precision','ndcg','brier'),show='headings',height=5)
         for key,label,width in [('model','Model',170),('races','Races',65),('winner','Winner',75),('place','Top pick places',105),('precision','Precision@3',95),('ndcg','NDCG@3',85),('brier','Brier',75)]:
             self.metric_tree.heading(key,text=label); self.metric_tree.column(key,width=width,anchor='center')
         self.metric_tree.pack(fill='both',expand=True); self.metric_note=tk.StringVar(value='Train the model first, then refresh metrics.'); ttk.Label(back,textvariable=self.metric_note).pack(anchor='w')
         ttk.Label(pred,text='Predict selected race meeting',font=('Segoe UI',16,'bold')).pack(anchor='w')
         self.pred_date=tk.StringVar(); self.pred_course=tk.StringVar(value='HV'); self.write_db=tk.BooleanVar(value=True)
-        f=ttk.Frame(pred); f.pack(anchor='w',pady=8)
-        ttk.Label(f,text='Race date (YYYY-MM-DD)').grid(row=0,column=0,sticky='w',padx=8,pady=5); ttk.Entry(f,textvariable=self.pred_date,width=22).grid(row=0,column=1)
-        ttk.Label(f,text='Course').grid(row=1,column=0,sticky='w',padx=8,pady=5); ttk.Combobox(f,textvariable=self.pred_course,values=('ST','HV','ALL'),state='readonly',width=19).grid(row=1,column=1)
+        f=ttk.Frame(pred); f.pack(anchor='w',pady=3)
+        ttk.Label(f,text='Race date (YYYY-MM-DD)').grid(row=0,column=0,sticky='w',padx=4,pady=2); ttk.Entry(f,textvariable=self.pred_date,width=15).grid(row=0,column=1)
+        ttk.Label(f,text='Course').grid(row=0,column=2,sticky='w',padx=8,pady=2); ttk.Combobox(f,textvariable=self.pred_course,values=('ST','HV','ALL'),state='readonly',width=8).grid(row=0,column=3)
         ttk.Checkbutton(pred,text='Write to future_predictions_v5 (V4 remains untouched)',variable=self.write_db).pack(anchor='w')
-        b=ttk.Frame(pred); b.pack(anchor='w',pady=10); self.button(b,'Use race card selection',self.copy_card); self.button(b,'Run prediction',self.run_prediction); self.button(b,'Open output folder',self.open_outputs)
-        ttk.Label(pred,text='CSV + TreeSHAP explanations saved. Historical cache is automatic.').pack(anchor='w')
+        b=ttk.Frame(pred); b.pack(anchor='w',pady=3); self.button(b,'Use race card selection',self.copy_card); self.button(b,'Run prediction',self.run_prediction); self.button(b,'Open output folder',self.open_outputs)
+        ttk.Label(pred,text='Production rankings unchanged. Adjusted probabilities are experimental.').pack(anchor='w')
+        diag_controls=ttk.Frame(pred); diag_controls.pack(anchor='w',pady=(4,2))
+        self.button(diag_controls,'Refresh prediction diagnostics',self.refresh_diagnostics)
+        self.button(diag_controls,'Export diagnostics CSV',self.export_diagnostics)
+        self.button(diag_controls,'Open diagnostic CSV folder',self.open_diagnostic_folder)
+        clean_controls=ttk.Frame(pred); clean_controls.pack(anchor='w',pady=(2,2))
+        self.export_clean_csv=tk.BooleanVar(value=False)
+        ttk.Checkbutton(clean_controls,text='Also export clean member CSV',variable=self.export_clean_csv).pack(side='left',padx=(0,8))
+        self.button(clean_controls,'Open clean CSV folder',self.open_clean_diagnostic_folder)
+        self.diag_note=tk.StringVar(value='Run a prediction to create a diagnostic snapshot.')
+        ttk.Label(pred,textvariable=self.diag_note,wraplength=850).pack(anchor='w')
+        cols=('course','race','horse','p','adjusted','gap','agreement','n','rate')
+        diag_table=ttk.Frame(pred); diag_table.pack(fill='both',expand=True)
+        self.diag_tree=ttk.Treeview(diag_table,columns=cols,show='headings',height=3)
+        for k,l,w in zip(cols,['Course','Race','First-ranked horse','Probability','Adjusted','Gap','Agreement','Hist. n','Hist. rate'],[50,45,150,85,80,70,85,65,75]):
+            self.diag_tree.heading(k,text=l); self.diag_tree.column(k,width=w,anchor='center')
+        self.diag_tree.pack(side='left',fill='both',expand=True)
+        diag_scroll=ttk.Scrollbar(diag_table,orient='vertical',command=self.diag_tree.yview)
+        diag_scroll.pack(side='right',fill='y')
+        self.diag_tree.configure(yscrollcommand=diag_scroll.set)
+
+    def diagnostic_paths(self):
+        return sorted((BASE/'outputs/prediction_diagnostics_v551').glob('*.csv'),key=lambda p:p.stat().st_mtime_ns,reverse=True)
+
+    def load_latest_diagnostics(self):
+        """Load an existing meeting after startup; no prediction or DB writes."""
+        try:
+            import pandas as pd
+            for path in self.diagnostic_paths():
+                try:
+                    d=pd.read_csv(path)
+                    diagnostic_summary(d)
+                    days=d.race_date.astype(str).str[:10].unique()
+                    courses=d.course_raw.unique()
+                    if len(days)!=1: continue
+                    self.pred_date.set(str(days[0]))
+                    self.pred_course.set(str(courses[0]) if len(courses)==1 else 'ALL')
+                    self.refresh_diagnostics()
+                    return
+                except Exception as exc:
+                    self.append_log(f'Skipping unreadable diagnostic snapshot {path.name}: {exc}')
+        except Exception as exc:
+            self.append_log('Cannot load saved diagnostics: '+str(exc))
+
+    def summary_target(self, summary, path):
+        days=summary.race_date.astype(str).str[:10].unique()
+        courses=summary.course_raw.unique()
+        if len(days)!=1: raise ValueError('Snapshot contains multiple meeting dates.')
+        course=str(courses[0]) if len(courses)==1 else 'ALL'
+        return BASE/'outputs'/'prediction_diagnostic_summaries'/f'diagnostic_summary_{days[0]}_{course}_{path.stem}.csv'
+
+    def save_summary(self, summary, target):
+        # A locked Excel file must not block the export. Never overwrite other runs.
+        try:
+            path=write_diagnostic_summary(summary,target)
+        except PermissionError:
+            import uuid
+            path=write_diagnostic_summary(summary,target.with_name(target.stem+'_'+uuid.uuid4().hex[:8]+'.csv'))
+        self.append_log('Saved diagnostic summary: '+str(path))
+        return path
+
+    def refresh_diagnostics(self):
+        import pandas as pd
+        self.diag_tree.delete(*self.diag_tree.get_children())
+        try:
+            day=self.pred_date.get().strip(); course=self.pred_course.get()
+            for path in self.diagnostic_paths():
+                d=pd.read_csv(path)
+                if not len(d) or not d.race_date.astype(str).str[:10].eq(day).all(): continue
+                if course!='ALL': d=d[d.course_raw.eq(course)]
+                if d.empty: continue
+                summary=diagnostic_summary(d)
+                for r in summary.itertuples():
+                    def pct(v): return '—' if pd.isna(v) else f'{v:.1f}%'
+                    self.diag_tree.insert('','end',values=(r.course_raw,r.race_no,r.horse,pct(r.probability_pct),pct(r.adjusted_probability_pct),pct(r.gap_pp),r.agreement,'—' if pd.isna(r.historical_n) else int(r.historical_n),pct(r.historical_hit_rate_pct)))
+                target=self.summary_target(summary,path)
+                note='Snapshot '+str(d.predicted_at_utc.iloc[0])+' | Historical rates exploratory.'
+                try:
+                    if not target.exists(): target=self.save_summary(summary,target)
+                    self.diag_note.set(note+' | CSV: '+target.name)
+                except Exception as exc:
+                    self.diag_note.set(note+' | CSV export failed; see log.')
+                    self.append_log('Diagnostic summary export warning: '+str(exc))
+                return summary,target
+            self.diag_note.set('No saved diagnostic snapshot for selected meeting. Check date and course.')
+        except Exception as exc:
+            self.diag_note.set('Cannot read diagnostics: '+str(exc))
+            self.append_log('Cannot read diagnostics: '+str(exc))
+        return None
+
+    def auto_export_diagnostics(self, snapshot_path):
+        if not snapshot_path:
+            self.append_log('No new diagnostic snapshot reported; no new-run summary exported.')
+            return
+        try:
+            import pandas as pd
+            path=Path(snapshot_path)
+            if not path.is_absolute(): path=BASE/path
+            path=path.resolve()
+            expected=(BASE/'outputs'/'prediction_diagnostics_v551').resolve()
+            if path.parent!=expected or path.suffix.lower()!='.csv':
+                raise ValueError('Unexpected diagnostic snapshot location.')
+            summary=diagnostic_summary(pd.read_csv(path))
+            target=self.summary_target(summary,path)
+            if not target.exists(): self.save_summary(summary,target)
+            else: self.append_log('Diagnostic summary already saved: '+str(target))
+            if self.export_clean_csv.get(): self.save_clean_summary(summary)
+        except Exception as exc:
+            self.append_log('Diagnostic summary export warning: '+str(exc))
+
+    def export_diagnostics(self):
+        result=self.refresh_diagnostics()
+        if result is None:
+            messagebox.showinfo('Export diagnostics','Select a race date and course with a saved diagnostic snapshot.',parent=self.root)
+            return
+        summary,target=result
+        try:
+            if not target.exists(): target=self.save_summary(summary,target)
+            self.append_log('Diagnostic CSV available: '+str(target))
+            clean_target=self.save_clean_summary(summary) if self.export_clean_csv.get() else None
+            detail=f'Internal CSV ({len(summary)} races):\n{target}'
+            if clean_target is not None: detail+=f'\n\nClean member CSV:\n{clean_target}'
+            messagebox.showinfo('Export diagnostics',detail,parent=self.root)
+        except Exception as exc:
+            messagebox.showerror('Export diagnostics',f'Cannot save CSV: {exc}',parent=self.root)
+
+    def save_clean_summary(self, summary):
+        clean=clean_diagnostic_summary(summary)
+        target=clean_diagnostic_target(summary,BASE/'outputs'/'prediction_diagnostic_clean')
+        # Never overwrite a different published snapshot, even on timestamp collision.
+        if target.exists():
+            import pandas as pd
+            try:
+                existing=pd.read_csv(target,encoding='utf-8-sig')
+                pd.testing.assert_frame_equal(existing,clean,check_dtype=False,rtol=0,atol=5.1e-9)
+                self.append_log('Clean member CSV already saved: '+str(target))
+                return target
+            except (AssertionError, OSError, ValueError):
+                import uuid
+                target=target.with_name(target.stem+'_'+uuid.uuid4().hex[:8]+'.csv')
+        path=self.save_summary(clean,target)
+        self.append_log('Clean member CSV: '+str(path))
+        return path
+
+    def open_clean_diagnostic_folder(self):
+        path=BASE/'outputs'/'prediction_diagnostic_clean'
+        try:
+            path.mkdir(parents=True,exist_ok=True)
+            if sys.platform=='win32': os.startfile(str(path))
+            else: subprocess.Popen(['open' if sys.platform=='darwin' else 'xdg-open',str(path)])
+        except OSError as exc: messagebox.showerror('Open clean CSV folder',str(exc),parent=self.root)
+
+    def open_diagnostic_folder(self):
+        path=BASE/'outputs'/'prediction_diagnostic_summaries'
+        try:
+            path.mkdir(parents=True,exist_ok=True)
+            if sys.platform=='win32': os.startfile(str(path))
+            else: subprocess.Popen(['open' if sys.platform=='darwin' else 'xdg-open',str(path)])
+        except OSError as exc: messagebox.showerror('Open diagnostic folder',str(exc),parent=self.root)
 
     def build_live_tab(self,tabs):
         live=ttk.Frame(tabs,padding=12); tabs.add(live,text='Prediction History')
         ttk.Label(live,text='Live prediction history',font=('Segoe UI',16,'bold')).pack(anchor='w')
-        ttk.Label(live,text='Official metrics use the latest snapshot before the Hong Kong meeting date.').pack(anchor='w')
+        ttk.Label(live,text='Latest snapshot before official scheduled start; HK midnight fallback if time unavailable.').pack(anchor='w')
         b=ttk.Frame(live); b.pack(anchor='w',pady=6)
         self.button(b,'Evaluate completed races',lambda:self.model_job('prediction_history_v54.py',[]))
         self.button(b,'Refresh saved report',self.refresh_live)
         self.button(b,'Open history reports',self.open_live)
+        self.button(b,'Compare diagnostics',lambda:self.model_job('diagnostics_v551.py',[]))
         self.live_note=tk.StringVar(value='No saved live evaluation yet.')
         ttk.Label(live,textvariable=self.live_note,wraplength=850).pack(anchor='w',pady=4)
         cols=('date','course','race','runs','status','winner','place','precision')
@@ -303,10 +651,40 @@ class App:
             self.live_tree.heading(key,text=label); self.live_tree.column(key,width=width,anchor='center')
         self.refresh_live()
 
+    def build_confidence_tab(self,tabs):
+        pane=ttk.Frame(tabs,padding=12); tabs.add(pane,text='Confidence')
+        ttk.Label(pane,text='Historical confidence diagnostics',font=('Segoe UI',16,'bold')).pack(anchor='w')
+        ttk.Label(pane,text='Exploratory historical statistics; not a validated selection rule.',wraplength=800).pack(anchor='w')
+        bar=ttk.Frame(pane); bar.pack(anchor='w',pady=5)
+        self.button(bar,'Run confidence analysis',lambda:self.model_job('confidence_v55.py',[]))
+        self.button(bar,'Refresh report',self.refresh_confidence)
+        self.conf_scope=tk.StringVar(value='probability')
+        w=ttk.Combobox(bar,textvariable=self.conf_scope,values=('probability','gap','agreement','course','surface','distance','class','overall'),state='readonly',width=15); w.pack(side='left'); w.bind('<<ComboboxSelected>>',lambda e:self.refresh_confidence())
+        self.conf_note=tk.StringVar(value='Run V5.3 research first.'); ttk.Label(pane,textvariable=self.conf_note,wraplength=850).pack(anchor='w')
+        cols=('period','band','n','hits','rate','mean')
+        self.conf_tree=ttk.Treeview(pane,columns=cols,show='headings',height=8)
+        for k,l,w in zip(cols,['Year','Group','Races','Hits','Hit rate','Mean probability'],[65,155,75,75,95,125]):
+            self.conf_tree.heading(k,text=l); self.conf_tree.column(k,width=w,anchor='center')
+        self.conf_tree.pack(fill='both',expand=True); self.refresh_confidence()
+
+    def refresh_confidence(self):
+        import csv
+        paths=list((BASE/'outputs/confidence_v55').glob('*/confidence.csv'))
+        if not paths: return
+        path=max(paths,key=lambda x:x.stat().st_mtime)
+        self.conf_tree.delete(*self.conf_tree.get_children())
+        with path.open(encoding='utf-8-sig',newline='') as f:
+            for r in csv.DictReader(f):
+                if r['scope']=='first ranked' and r['dimension']==self.conf_scope.get():
+                    self.conf_tree.insert('','end',values=(r['period'],r['band'],r['n'],r['hits'],f"{float(r['hit_rate']):.1%}",f"{float(r['mean_probability']):.1%}"))
+        self.conf_note.set('Saved report: '+str(path.parent.name)+' | First-ranked horses only')
+
     def refresh_live(self):
         import csv
-        path=BASE/'outputs/live_history/race_evaluation.csv'
-        if not path.exists(): return
+        folder=BASE/'outputs/live_history'
+        candidates=list(folder.glob('race_evaluation*.csv'))
+        if not candidates: return
+        path=max(candidates,key=lambda p:p.stat().st_mtime_ns)
         try:
             with path.open(encoding='utf-8-sig',newline='') as f: rows=list(csv.DictReader(f))
             self.live_tree.delete(*self.live_tree.get_children())
@@ -383,14 +761,22 @@ class App:
             if not path.is_file(): raise FileNotFoundError(path)
             self.emit('--- '+script+' '+ ' '.join(args)+' ---')
             env=dict(os.environ,PYTHONIOENCODING='utf-8',PYTHONUNBUFFERED='1')
+            diagnostic_path=None
             with subprocess.Popen([sys.executable,'-u',str(path),*args],cwd=BASE,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc:
-                for line in proc.stdout: self.emit(line.rstrip())
+                for line in proc.stdout:
+                    line=line.rstrip()
+                    self.emit(line)
+                    if script=='future_race_prediction_v5.py' and line.startswith('Saved prediction diagnostics:'):
+                        diagnostic_path=line.partition(':')[2].strip()
                 code=proc.wait()
             if code: raise RuntimeError(f'{script} exited with code {code}')
             self.emit(f'Completed: {script}')
             if script in ('train_model_v5.py','backtest_v5.py'): self.events.put(('metrics',None))
+            if script=='confidence_v55.py': self.events.put(('confidence',None))
             if script=='prediction_history_v54.py': self.events.put(('live',None))
-            if script=='future_race_prediction_v5.py' and '--write-db' in args: self.evaluate_live_worker()
+            if script=='future_race_prediction_v5.py':
+                self.events.put(('diagnostics',diagnostic_path))
+                if '--write-db' in args: self.evaluate_live_worker()
         self.launch(action,refresh_dates=False,label={'train_model_v5.py':'Model training','data_audit_v5.py':'Data audit','backtest_v5.py':'Backtest','future_race_prediction_v5.py':'Prediction'}.get(script,script))
 
     def run_training(self,quick):
@@ -419,7 +805,7 @@ class App:
         self.metric_note.set(f"Test: {report.get('test_start')} to {report.get('test_end')} | Selected window: {report.get('selected_years') or 'all'} years")
 
     def copy_card(self):
-        self.pred_date.set(self.card_date.get()); self.pred_course.set(self.card_course.get())
+        self.pred_date.set(self.card_date.get()); self.pred_course.set(self.card_course.get()); self.refresh_diagnostics()
 
     def run_prediction(self):
         d=self.pred_date.get().strip(); c=self.pred_course.get()
@@ -444,7 +830,7 @@ class App:
             for _ in range(100):
                 kind,value=self.events.get_nowait()
                 if kind=='log':
-                    self.log.configure(state='normal'); self.log.insert('end',value+'\n'); self.log.see('end'); self.log.configure(state='disabled')
+                    self.append_log(value)
                 elif kind=='rows':
                     self.rows=value
                     self.tree.delete(*self.tree.get_children())
@@ -452,6 +838,11 @@ class App:
                         self.tree.insert('','end',values=(rid,str(d)[:10],races,n,'Results present' if n else 'Missing'),tags=('present' if n else 'missing',))
                     self.tree.tag_configure('missing',foreground='#a3540c')
                     self.summary.set(f'{len(value):,} registered dates  |  {sum(r[2]==0 for r in value):,} missing  |  {sum(r[2] for r in value):,} horse rows')
+                elif kind=='diagnostics':
+                    self.auto_export_diagnostics(value)
+                    self.refresh_diagnostics()
+                elif kind=='confidence':
+                    self.refresh_confidence()
                 elif kind=='live':
                     self.refresh_live()
                 elif kind=='metrics':
@@ -476,6 +867,7 @@ class App:
 
     def close(self):
         if self.busy: messagebox.showinfo('Task running','Allow the current batch to finish before closing.'); return
+        self.save_log_size()
         self.root.destroy()
 
 if __name__=='__main__':

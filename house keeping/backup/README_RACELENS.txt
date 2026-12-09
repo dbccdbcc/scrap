@@ -1,0 +1,6 @@
+RaceLens HK — branded bilingual chart update
+Extract this ZIP into C:\Users\User\Documents\GitHub\scrap, preserving the patreon_reporting directory and replacing existing chart files. Requires Analytics V1.1. Run run_patreon_analytics.bat as usual.
+Every reader and research PNG now contains the brand, emblem, diagonal watermark, data and three automatically generated caption sections. PNG names remain unchanged. English files are in the run directory; Traditional Chinese files in zh-Hant. Use chart_guide.html to browse the full images. MD and JSON remain optional editable source text; no manual pairing needed. The internal audit report and completeness caveat in the guide are retained. No changes to database, model or numerical calculations. No automatic publication.
+Uses existing matplotlib and Pillow (a matplotlib dependency). If Pillow is missing, use the project Python 3.9: "%LOCALAPPDATA%\Programs\Python\Python39\python.exe" -m pip install Pillow
+Traditional Chinese requires a compatible local font such as Microsoft JhengHei. No font files included.
+Validated using the supplied 97-group aggregate CSV, summary and market surprise CSV: 36 English and 36 Chinese PNG files generated, verified and matched to their captions. Windows/MySQL live execution has not been tested. Official source reconciliation and commercial use permissions remain unconfirmed.

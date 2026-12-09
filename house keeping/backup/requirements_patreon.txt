@@ -1,0 +1,2 @@
+# Chart dependency for existing Windows Python 3.9 environment
+matplotlib==3.9.4

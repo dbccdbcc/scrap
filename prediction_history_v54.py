@@ -6,6 +6,8 @@ import pandas as pd
 from sqlalchemy import text
 from feature_engine_v5 import horse_name, finish, norm
 from model_common_v5 import database, read_sql, OUT
+from race_schedule_v541 import ensure_schedule, seed_dec2
+from safe_csv_v541 import export_csv
 
 TABLE='prediction_history_v5'
 HK=timezone(timedelta(hours=8))
@@ -45,13 +47,20 @@ KEY=['race_date','course_raw','race_no']
 SCRATCH={'WV','WV-A','WX','WX-A','WXNR','NR','SCR','W/D'}
 NONFINISH={'PU','UR','FE','F','DNF','TNP','RO','DISQ','DQ'}
 
-def evaluate_frames(pred,results):
-    """Select latest pre-meeting-date snapshot per race, never fall back based on outcomes."""
+def evaluate_frames(pred,results,schedule=None):
+    """Select latest snapshot strictly before a verified scheduled cutoff; midnight fallback."""
     pred=pred.copy(); results=results.copy(); rows=[]; detail=[]
     if pred.empty: return pd.DataFrame(columns=KEY+['runs','status']),pd.DataFrame()
     pred['race_date']=pd.to_datetime(pred.race_date).dt.date
     pred['predicted_at']=pd.to_datetime(pred.predicted_at,utc=True)
-    pred['eligible']=pred.predicted_at.dt.tz_convert(HK).dt.date < pred.race_date
+    cutoffs={}
+    if schedule is not None:
+        for x in schedule.itertuples():
+            k=(pd.Timestamp(x.race_date).date(),norm(x.course_raw),int(x.race_no))
+            stamp=pd.to_datetime(x.scheduled_utc,utc=True,errors='coerce')
+            if pd.notna(stamp) and stamp.tz_convert(HK).date()==k[0]:
+                cutoffs[k]=min(cutoffs.get(k,stamp),stamp)
+    pred['course_raw']=pred.course_raw.map(norm)
     results['race_date']=pd.to_datetime(results.race_date).dt.date
     results['course_raw']=results.course.map(norm)
     results['horse_no']=pd.to_numeric(results.horse_no,errors='coerce')
@@ -60,7 +69,17 @@ def evaluate_frames(pred,results):
     groups={k:g for k,g in results.groupby(KEY)}
     for key,g in pred.groupby(KEY):
         r=dict(zip(KEY,key)); r['runs']=g.prediction_run_id.nunique(); r['status']='No pre-date snapshot'
-        eligible=g[g.eligible]
+        cutoff=cutoffs.get(key)
+        if cutoff is None:
+            eligible=g[g.predicted_at.dt.tz_convert(HK).dt.date < g.race_date]
+            r['cutoff_basis']='HK midnight (schedule unavailable)'
+            r['cutoff_utc']=pd.Timestamp(key[0]).tz_localize(HK).tz_convert('UTC').isoformat()
+        else:
+            eligible=g[g.predicted_at<cutoff]
+            r['cutoff_basis']='Official scheduled time (not actual start)'
+            r['cutoff_utc']=cutoff.isoformat()
+            r['status']='No pre-start snapshot'
+        
         if eligible.empty: rows.append(r); continue
         last=eligible.sort_values(['predicted_at','prediction_run_id']).iloc[-1]
         p=eligible[eligible.prediction_run_id==last.prediction_run_id].copy()
@@ -97,15 +116,18 @@ def run_evaluation(engine):
     ensure_table(engine)
     pred=read_sql(engine,'SELECT * FROM '+TABLE)
     results=read_sql(engine,'SELECT r.race_date,r.course,r.race_no,r.horse_no,r.horse,r.pla FROM race_results r JOIN (SELECT DISTINCT race_date FROM '+TABLE+') d ON r.race_date=d.race_date')
-    report,detail=evaluate_frames(pred,results)
+    seed_dec2(engine)
+    schedule=read_sql(engine,'SELECT * FROM race_schedule')
+    report,detail=evaluate_frames(pred,results,schedule)
     records=[dict(archive_id=int(x.archive_id),actual_position=None if pd.isna(x.actual_position) else int(x.actual_position),actual_top3=int(x.actual_top3)) for x in detail.itertuples()]
     with engine.begin() as conn:
         conn.execute(text('UPDATE '+TABLE+' SET actual_position=NULL,actual_top3=NULL,evaluated_at=NULL WHERE evaluated_at IS NOT NULL'))
         if records:
             conn.execute(text('UPDATE '+TABLE+' SET actual_position=:actual_position,actual_top3=:actual_top3,evaluated_at=UTC_TIMESTAMP(6) WHERE archive_id=:archive_id'),records)
     folder=OUT.parent/'live_history'; folder.mkdir(parents=True,exist_ok=True)
-    report.to_csv(folder/'race_evaluation.csv',index=False,encoding='utf-8-sig')
-    read_sql(engine,'SELECT * FROM '+TABLE).to_csv(folder/'prediction_archive.csv',index=False,encoding='utf-8-sig')
+    report_path=export_csv(report,folder/'race_evaluation.csv')
+    archive_path=export_csv(read_sql(engine,'SELECT * FROM '+TABLE),folder/'prediction_archive.csv')
+    print('Report:',report_path,'Archive:',archive_path,flush=True)
     if not report.empty:
         print(report.status.value_counts().to_string(),flush=True)
         valid=report[report.status=='Evaluated']

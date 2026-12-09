@@ -1,7 +1,7 @@
-import argparse,json
+import argparse,json,uuid,hashlib
 import pandas as pd
 import numpy as np
-from xgboost import XGBClassifier
+from xgboost import XGBClassifier, XGBRanker
 from feature_engine_v5 import FeatureEngine,matrix,KEY,VERSION,horse_name
 from model_common_v5 import database,history,OUT,read_sql
 from train_model_v5 import calibrate
@@ -9,6 +9,8 @@ from performance_v51 import historical_state
 import time
 from datetime import datetime, timezone
 from prediction_history_v54 import ensure_table, archive, model_hash
+from safe_csv_v541 import export_csv
+from diagnostics_v551 import make_diagnostics,historical_bands,save_diagnostics
 
 OUTPUT=['id','race_date','course_raw','race_no','horse_no','horse','jockey','trainer','draw_no','act_wt','distance','race_class_raw','surface_raw','track_raw','going_raw','win_odds','place_odds','proba_top3','pred_top3','rank_in_race']
 
@@ -36,6 +38,7 @@ def write_db(engine,df,table,model_id,stamp):
         conn.execute(text(f'INSERT INTO `{table}` ({cols}) VALUES ({vals})'), records)
     print(f'Archived prediction run {run} ({len(records)} rows).',flush=True)
     print(f'Replaced previous predictions in {table} with {len(records)} new rows.', flush=True)
+    return run
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--date',required=True,help='Meeting date YYYY-MM-DD'); p.add_argument('--course',choices=['ST','HV']); p.add_argument('--write-db',action='store_true'); p.add_argument('--table',default='future_predictions_v5'); p.add_argument('--history-csv'); p.add_argument('--card-csv'); p.add_argument("--no-cache",action="store_true"); a=p.parse_args(); started=time.monotonic()
@@ -62,16 +65,31 @@ def main():
     expl.insert(0,'base_margin',contrib[:,-1])
     for k in reversed(['id','race_date','course','race_no','horse_no','horse','jockey']): expl.insert(0,k,frame[k])
     expl['proba_top3']=frame['proba_top3']
-    xp=OUT/f'explanations_{day.date()}_{a.course or "ALL"}.csv'; expl.to_csv(xp,index=False,encoding='utf-8-sig')
-    print('Saved actual TreeSHAP explanations to',xp,flush=True)
+    xp=OUT/f'explanations_{day.date()}_{a.course or "ALL"}.csv'
     for _,row in expl.groupby(['race_date','course','race_no']).proba_top3.idxmax().items():
         e=expl.loc[row]; v=e[x.columns].astype(float); top=v.abs().nlargest(5).index
         print(f"R{e.race_no} {e.horse} ({e.jockey}): "+', '.join(f'{k}={v[k]:+.3f}' for k in top),flush=True)
 
     frame=frame.sort_values(KEY+['proba_top3','horse_no'],ascending=[True,True,True,False,True]); frame['rank_in_race']=frame.groupby(KEY).cumcount()+1; frame['pred_top3']=(frame.rank_in_race<=3).astype(int)
     for c in ['course','race_class','surface','track','going']: frame[c+'_raw']=frame[c].fillna('UNK')
-    frame['horse']=frame.horse.map(horse_name); out=frame[OUTPUT]; path=OUT/f'future_predictions_{day.date()}_{a.course or "ALL"}.csv'; out.to_csv(path,index=False,encoding='utf-8-sig')
-    if a.write_db: write_db(engine,out,a.table,model_hash(),datetime.now(timezone.utc).replace(tzinfo=None))
-    print(f'Saved {len(out)} predictions to {path}'+(f' and {a.table}' if a.write_db else ''),flush=True)
+    frame['horse']=frame.horse.map(horse_name); out=frame[OUTPUT]; path=OUT/f'future_predictions_{day.date()}_{a.course or "ALL"}.csv'
+    stamp=datetime.now(timezone.utc); mid=model_hash(); run=str(uuid.uuid4())
+    if a.write_db: run=write_db(engine,out,a.table,mid,stamp.replace(tzinfo=None))
+    try:
+        scores=None; rid=''; rp=OUT/'rank_model.json'
+        try:
+            ranker=XGBRanker(); ranker.load_model(str(rp)); scores=ranker.predict(x.loc[frame.index]); rid=hashlib.sha256(rp.read_bytes()).hexdigest()
+        except Exception as exc: print(f'Ranker diagnostics unavailable: {exc}',flush=True)
+        bands,source={},''
+        try: bands,source=historical_bands()
+        except Exception as exc: print(f'Historical diagnostics unavailable: {exc}',flush=True)
+        diag=make_diagnostics(out,scores,bands)
+        print('Saved prediction diagnostics:',save_diagnostics(diag,run,stamp,mid,rid,source,a.write_db),flush=True)
+    except Exception as exc: print(f'Warning: diagnostics failed; production prediction unaffected: {exc}',flush=True)
+    for label,df,target in [('TreeSHAP explanations',expl,xp),('predictions',out,path)]:
+        try: print(f'Saved {label} to {export_csv(df,target)}',flush=True)
+        except OSError as exc:
+            if not a.write_db: raise
+            print(f'Warning: {label} CSV export failed after database commit: {exc}',flush=True)
     print(f'Elapsed: {time.monotonic()-started:.1f}s',flush=True)
 if __name__=='__main__': main()
