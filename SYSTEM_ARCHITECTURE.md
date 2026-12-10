@@ -1,6 +1,6 @@
 # RaceLens HK — 系統架構及程式依賴
 
-2026-12-09｜文件 Revision 1.4｜來源：scrap.zip 靜態原始碼、BAT、原有 README 及 Project 交接。
+2026-12-10｜文件 Revision 1.5.1｜來源：scrap.zip 靜態原始碼、BAT、原有 README 及 Project 交接。
 
 ## 1. 系統分層（現行路徑不變）
 
@@ -147,3 +147,20 @@ Exporter 含當前及最接近且版本相容、last_date 嚴格較早的 prior 
 ## 7. 驗證範圍
 
 本文件根據上傳 ZIP 的靜態 source、20 份 README 及交接資料；Rev 1.3 只執行 Linux/Xvfb GUI 與模擬子程序測試，未執行真實 DB、模型推論或訓練，亦不代表本機程式已安裝。原先各版本測試紀錄列於 CHANGELOG，未於本次重跑。
+
+## 8. Race Card calendar assistant（Rev 1.5 pilot）
+
+`race_results_gui.py` 新增三個 controls 和 event handlers；既有 `run_card`、`scrape_dates`、prediction/analytics 工作均不變。獨立 `race_calendar.py` 使用 urllib + BeautifulSoup（現有依賴）查 HKJC local fixture（月參數 calmonth/calyear）及 local racecard（racedate/Racecourse/RaceNo）。只識別完整 Sunday-first 日曆 grid、明確 ST/HV alt；解析失敗不寫入。9–7 月是實作採用的馬季月份範圍。
+
+`race_meetings` 新表：PRIMARY KEY(race_date,course)，season、status、race_count nullable、source_url、count_source_url、last_updated、count_checked_at。使用 GUI 原有 connect()；明確確認同步後才建立，月份全成功後寫入，重複 key 更新，缺失舊 key 標 review，場數重置；原有表不改。DDL 在 MySQL 可能隱式 commit。次日選擇按 HK date >= today，review/同日歧義拒絕；重新核對月份與首尾卡片日期/馬場、連續同日同場 racecard links，成功才填 GUI。手動 count lookup 可以不依賴新表。首尾 link 一致不是完整性證明，格外取消公告及未知 HTML layout 尚待驗證。
+
+原始 Scraper、模型、Analytics 不在更新包內。未測試 live HTML、Windows 或 MySQL。
+
+## Rev 1.5.1 — Official PDF Edition (2026-12-10)
+
+- Supersedes Rev 1.5 HTML pilot only; Race Card assistant now imports a local official Raceform PDF or downloads the selected/next known local meeting PDF. Existing Scrape method and both scraper files, production V5.5.1, Analytics and original DB tables are unchanged. No automatic scraping or scheduled background execution.
+- Independent `race_calendar.py` validates final-version cover date/time, Quick Reference consecutive race numbers and matching distinct current-date runner race serials / venue (AWT maps to ST), and locates Racing Fixtures by heading, not page number. Only ST/HV rows accepted; any unknown fixture row fails closed. PDF archive in `outputs/race_calendar/`; `race_meetings` date/course primary key plus `race_calendar_pdf_imports` audit table with SHA-256, meeting date, version and changes JSON. No destructive deletion; earlier dates preserved, missing current/future rows marked review; old/conflicting versions rejected. Counts remain unknown until a relevant PDF is verified. Missing PDF / date or course mismatch preserves GUI fields.
+- GUI: Import official PDF (bootstrap, no autofill), Update & load next meeting, Check selected meeting PDF. Explicit confirmation before updating new tables. User reviews log and invokes original Scrape. New optional dependency `requirements_calendar.txt` (PyMuPDF, pip selects Python-compatible version); use same GUI interpreter. No production package updates.
+- Actual supplied 49-page 20261209_starter_all.pdf: final data as at 2026-12-08 11:30, HV, nine races, page 48 lists 61 later fixtures (34 ST / 27 HV) 2026-12-13 to 2027-07-14; matched visual page and extraction. CSV preview includes current meeting plus remaining dates. Not full historical season.
+- Tests performed: seven unittest methods passed (real PDF identity/count/fixtures, wrong date/course, bad PDF, diff preservation of past, stale version rollback, review next guard, mocked DB save, URL); Python 3.9 grammar check passed; AST comparison vs Rev 1.5 shows only build_calendar_controls, download_calendar, detect_calendar_card and poll changed (poll label only). Linux Python 3.13 with PyMuPDF 1.26.7; no Windows/Python 3.9 runtime, GUI runtime, real MySQL, live download, other date PDFs, production regression or automated scheduler tested. Season-final empty fixture list fails closed. Future changed next date may require manual official notice check/import; no guarantee of detecting a cancellation from absent PDF.
+- Install: back up GUI/module/docs, extract ZIP to scrap; install optional PDF requirement in GUI Python. Import latest known PDF first; verify source and log before scraping. Rollback restore backed-up GUI/module/docs (Rev 1.4 avoids pilot entirely); leave independent tables/archives unused rather than drop data. No publication history change. User-side Project Sources sync required.

@@ -142,7 +142,7 @@ class App:
         style.configure('Treeview', rowheight=25)
         frame = ttk.Frame(root, padding=10)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Horse Racing Manager V6', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Horse Racing Manager V6 — GUI fix 2', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='Historical results • Race cards • Model training • Predictions').pack(anchor='w', pady=(2,8))
         self.status = tk.StringVar(value='Ready')
         self.elapsed = tk.StringVar(value='Elapsed: 00:00:00')
@@ -215,13 +215,12 @@ class App:
         controls = ttk.Frame(card)
         controls.pack(anchor='w', pady=12)
         self.button(controls, 'Scrape race card', self.run_card)
+        self.build_calendar_controls(card)
         ttk.Label(card, text='Writes to future_races. Historical results and master dates are not changed.').pack(anchor='w')
         self.build_model_tabs(tabs)
         self.build_live_tab(tabs)
         self.build_confidence_tab(tabs)
         self.build_patreon_tab(tabs)
-        from database_backup_gui import add_backup_tab
-        add_backup_tab(self, tabs)
         self.log_window = None
         self.expanded_log = None
         self.layout_file = BASE / 'outputs' / 'gui_layout_v6_fix2.json'
@@ -446,6 +445,62 @@ class App:
                 for line in proc.stdout: self.emit(line.rstrip())
                 self.emit(f'Race card process exited with code {proc.wait()}. Review extracted rows and warnings.')
         self.launch(action)
+
+    def build_calendar_controls(self, card):
+        box = ttk.LabelFrame(card, text='HK local meeting assistant — official PDF', padding=6)
+        box.pack(fill='x', pady=(6,0))
+        row = ttk.Frame(box); row.pack(fill='x')
+        self.button(row,'Import official PDF',self.download_calendar)
+        self.button(row,'Update & load next meeting',lambda:self.detect_calendar_card(True))
+        row2 = ttk.Frame(box); row2.pack(fill='x',pady=(3,0))
+        self.button(row2,'Check selected meeting PDF',lambda:self.detect_calendar_card(False))
+        self.calendar_info = tk.StringVar(value='Import a recent Raceform PDF first. ST/HV only; no automatic scraping.')
+        ttk.Label(box,textvariable=self.calendar_info,wraplength=680).pack(anchor='w',pady=(4,0))
+
+    def download_calendar(self):
+        if self.busy: return
+        from tkinter import filedialog
+        path=filedialog.askopenfilename(title='Select official HKJC Raceform PDF',filetypes=[('PDF files','*.pdf')])
+        if not path: return
+        if not messagebox.askyesno('Import local fixtures','Validate this official PDF and update independent race_meetings and PDF import history tables? Past fixtures remain unchanged; missing future meetings are marked review. No scraper runs.'):
+            return
+        self.calendar_info.set('Validating selected PDF; see Activity log.')
+        def action():
+            import race_calendar as rc
+            data=Path(path).read_bytes()
+            report=rc.parse_pdf(data)
+            self.emit(f"PDF {report['day']} {report['course']}, {report['count']} races; {len(report['fixtures'])} future fixtures; version {report['version']}")
+            saved=rc.archive(data,report)
+            diff=rc.save_pdf(connect,report)
+            self.emit('PDF archive: '+str(saved)); self.emit('Calendar changes: '+json.dumps(diff,ensure_ascii=False))
+            for d,c in report['fixtures']: self.emit(f'{d} {c}')
+            self.events.put(('calendar_info',f"Imported {len(report['fixtures'])} future local meetings. Review changes in log."))
+        self.launch(action,refresh_dates=False,label='Download local fixtures')
+
+    def detect_calendar_card(self, use_next):
+        if self.busy: return
+        day,course=self.card_date.get().strip(),self.card_course.get()
+        if not use_next:
+            try:
+                if date.fromisoformat(day).isoformat()!=day or course not in ('ST','HV'): raise ValueError()
+            except ValueError:
+                return messagebox.showerror('Invalid meeting','Select a valid local date and ST/HV first.')
+        if not messagebox.askyesno('Check official PDF','Download and validate the meeting PDF, update the independent calendar tables, and fill the existing Race Card fields? No scraper runs.'):
+            return
+        self.calendar_info.set('Checking official PDF. Existing fields remain unchanged unless successful.')
+        def action():
+            import race_calendar as rc
+            d,c=rc.next_meeting(connect) if use_next else (day,course)
+            self.emit('PDF source: '+rc.pdf_url(d))
+            data=rc.download(d)
+            report=rc.parse_pdf(data,d,c)
+            saved=rc.archive(data,report)
+            diff=rc.save_pdf(connect,report)
+            self.emit('PDF archive: '+str(saved)); self.emit('Calendar changes: '+json.dumps(diff,ensure_ascii=False))
+            count=report['count']
+            self.events.put(('calendar_fill',(d,c,count)))
+            self.emit(f'Official PDF validated: {d} {c}, 1-{count}. Review fields and log before using original Scrape race card button.')
+        self.launch(action,refresh_dates=False,label='Check local race card')
 
     def build_model_tabs(self,tabs):
         train=ttk.Frame(tabs,padding=12); back=ttk.Frame(tabs,padding=12); pred=ttk.Frame(tabs,padding=12)
@@ -950,6 +1005,12 @@ class App:
                         self.tree.insert('','end',values=(rid,str(d)[:10],races,n,'Results present' if n else 'Missing'),tags=('present' if n else 'missing',))
                     self.tree.tag_configure('missing',foreground='#a3540c')
                     self.summary.set(f'{len(value):,} registered dates  |  {sum(r[2]==0 for r in value):,} missing  |  {sum(r[2] for r in value):,} horse rows')
+                elif kind=='calendar_info':
+                    self.calendar_info.set(value)
+                elif kind=='calendar_fill':
+                    d,c,count=value
+                    self.card_date.set(d); self.card_course.set(c); self.card_races.set(f'1-{count}')
+                    self.calendar_info.set(f'Official PDF checked: {d} {c}, {count} races. Review before scraping.')
                 elif kind=='diagnostics':
                     self.auto_export_diagnostics(value)
                     self.refresh_diagnostics()
@@ -961,6 +1022,8 @@ class App:
                     self.refresh_metrics()
                 elif kind=='done':
                     self.update_elapsed()
+                    if value and self.job_label in ('Download local fixtures','Check local race card'):
+                        self.calendar_info.set('Check failed; existing fields unchanged. Review log or use manual input.')
                     self.busy=False
                     self.progress.stop()
                     self.progress.configure(value=0)

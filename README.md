@@ -1,6 +1,6 @@
 # RaceLens HK｜賽馬數據透視 — 現行系統操作指南
 
-更新：2026-12-09｜文件 Revision 1.4｜Production V5.5.1；Analytics 1.1；Research V6（非正式模型）
+更新：2026-12-10｜文件 Revision 1.5.1｜Production V5.5.1；Analytics 1.1；Research V6（非正式模型）
 
 本指南以 2026-12-09 上傳的 `scrap.zip` 原始碼及 20 份舊 README 為準，配合三份 Project 交接文件。這不是本機安裝驗證；不需要為文件更新而重新訓練、安裝套件或執行 SQL。
 
@@ -152,3 +152,26 @@ Analytics exit codes：0 完成；1 一般錯誤；2 結構 FAIL；3 統計保�
 Rev 1.2 曾只更新六份文件；Rev 1.3 新增 Patreon GUI 分頁，並更新相關文件；不搬移程式、不改 model、DB、BAT 或統計。建議先備份現有 20 份 README，將六份新文件置於 scrap 根目錄；舊 README 可在確認後移入獨立文件備份（不要搬 Python）。`scrap.zip` 原件亦可作原文回復。Project Sources 只需同步三份共用文件，另可加入架構及研究指南作技術參考。以後更新先核對實際 code、列明修改及測試、保存 rollback；詳見 CHANGELOG。
 
 Rev 1.4：只替換 GUI 及四份相關文件，新增輸出資料夾捷徑；保留原有四個執行按鈕、BAT、模型及統計。
+
+## 8. Race Card 賽日助手（Rev 1.5.1 Official PDF Edition）
+
+取代 Rev 1.5 網頁解析試用功能。原有兩個 Scraper、Race Card 手動欄位及 Scrape race card 掣完全不變。
+
+### 安裝
+先關閉 GUI、備份現有 GUI、race_calendar.py（如有）及四份文件，再將 ZIP 解壓至 scrap 根目錄。使用啟動 GUI 的同一 Python 安裝新增 PDF 套件：
+
+```bat
+python -m pip install -r requirements_calendar.txt
+```
+
+若 launch_gui.bat 的 Python 與 PATH 不同，使用實際 GUI Python。Python 3.9 會由 pip 選擇相容的 PyMuPDF 版本；本次實測為 Linux Python 3.13 / PyMuPDF 1.26.7，尚未在 Windows Python 3.9 驗證套件。現有 model requirements 不變。新表須 CREATE/SELECT/INSERT/UPDATE 權限。
+
+### 首次匯入及日常使用
+1. 開啟 Race Card，按 **Import official PDF**，選擇馬會原始 `20261209_starter_all.pdf`（或更新、已確認的官方 Raceform PDF），確認。驗證通過才更新獨立 `race_meetings` 及 `race_calendar_pdf_imports`。此 PDF 只包含 12 月 9 日及餘下 61 個賽日，不是全季歷史。
+2. 每次賽前按 **Update & load next meeting**：根據香港日期及已存賽期下載相應官方 PDF，核對日期、場地、版本、Quick Reference 場次及餘下賽期，寫入新表並在 Activity log 顯示新增、待核實及恢復日期。成功才填原有三欄 Date、Course、Race numbers。
+3. 如想指定賽日，手動選 Date/Course，按 **Check selected meeting PDF**。如網絡失敗，手動從官網下載 PDF 再 Import，或繼續原有手動操作。Import 本身不填 Race Card；下載按鈕成功才自動填寫。
+4. 核對日期、馬場、場數、變更 log 後按原有 Scrape race card。新功能不會自行 Scrape。
+
+官方 URL 格式：`https://racing.hkjc.com/racing/content/PDF/RaceCard/YYYYMMDD_starter_all.pdf`。PDF 需標示 Final Version，封面日期及版本必須合理，因封面馬場文字是圖像，另由同日 runner rows 核實 ST/HV（AWT 屬 ST），並比對 Quick Reference 場數。賽期只接受 Sha Tin / Happy Valley；陌生或海外列會拒絕整次匯入而非誤加。未確認未來場數為 NULL。PDF 備份於 `outputs/race_calendar/`，資料庫保存 hash、版本及差異。舊版本不能覆蓋新版；未來消失日標 review，非自動取消，過往日保留。下一日缺 PDF 或改期，需核對公告及手動匯入較新 PDF，不能自行猜日期。馬季末無未來賽期時目前會拒絕匯入。新季需以第一份可用官方 PDF 初始化，不保證開季前已公布。
+
+`verified_fixture_sample_20261209.csv` 只供核對，並非自動匯入檔。實際 PDF 解析及 7 項單元測試通過；未驗證其他日期 PDF 格式、真實網絡下載、Windows、MySQL。復原：還原 Rev 1.4 GUI（或備份），不需要刪新表；原有手動功能不依賴新套件。

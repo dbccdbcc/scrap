@@ -1,0 +1,2 @@
+# pip selects a release compatible with the running Python (including 3.9).
+PyMuPDF>=1.24,<1.27

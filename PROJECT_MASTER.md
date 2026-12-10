@@ -1,5 +1,5 @@
 # RaceLens HK — Project Master
-Updated: 2026-12-09 | Revision 1.4 | Shared handover baseline
+Updated: 2026-12-10 | Revision 1.5.1 | Shared handover baseline
 
 ## Purpose and shared working rules
 RaceLens HK｜賽馬數據透視 — 用數據，重新看賽馬。 / See racing through a different lens.
@@ -64,3 +64,17 @@ Read all three shared files before substantive work. At each completed change, p
 ## GUI output folder shortcuts — Rev 1.4 (2026-12-09)
 - Patreon Reporting adds `Open latest Audit folder` and `Open latest Analytics folder`; opens newest UTC timestamped run (including failed/incomplete), or corresponding output root if no run exists. No cutoff or recalculation. Check log path; a failure before run creation can leave an older run as newest. Article packs may belong to an older complete bilingual run.
 - Package `RaceLensHK_Patreon_GUI_Rev1.4.zip`; replaces GUI and four documents only. Python 3.9 grammar, AST comparison and Linux/Xvfb six-button layout/dispatch tests passed with mocked folder launcher and DB dates. Actual Windows Explorer and live DB not tested. Model and statistics unchanged. User-side installation and Project Sources sync pending.
+
+## Race Card input assistant — Rev 1.5 pilot (2026-12-10)
+- User approved independent local meeting calendar and official race count autofill only; preserve existing results/card scraper and manual workflow. Added `race_calendar.py`, `test_race_calendar.py`, GUI controls and four updated documents.
+- New `race_meetings` table created only after explicit Download season fixtures confirmation and successful parsing of all months; only ST/HV; no overseas. Missing old meetings marked review, counts reset on refresh. Load next meeting uses HK date, rechecks official calendar and racecard navigation; no automatic scraping.
+- Package `RaceLensHK_Race_Calendar_Rev1.5.zip`. Pilot: mocked parser/DB tests and Linux GUI tests passed, live HTML, actual season completeness, Windows/MySQL not verified. Verify before relying on autofill. No production model or statistical changes, no publication changes.
+
+## Rev 1.5.1 — Official PDF Edition (2026-12-10)
+
+- Supersedes Rev 1.5 HTML pilot only; Race Card assistant now imports a local official Raceform PDF or downloads the selected/next known local meeting PDF. Existing Scrape method and both scraper files, production V5.5.1, Analytics and original DB tables are unchanged. No automatic scraping or scheduled background execution.
+- Independent `race_calendar.py` validates final-version cover date/time, Quick Reference consecutive race numbers and matching distinct current-date runner race serials / venue (AWT maps to ST), and locates Racing Fixtures by heading, not page number. Only ST/HV rows accepted; any unknown fixture row fails closed. PDF archive in `outputs/race_calendar/`; `race_meetings` date/course primary key plus `race_calendar_pdf_imports` audit table with SHA-256, meeting date, version and changes JSON. No destructive deletion; earlier dates preserved, missing current/future rows marked review; old/conflicting versions rejected. Counts remain unknown until a relevant PDF is verified. Missing PDF / date or course mismatch preserves GUI fields.
+- GUI: Import official PDF (bootstrap, no autofill), Update & load next meeting, Check selected meeting PDF. Explicit confirmation before updating new tables. User reviews log and invokes original Scrape. New optional dependency `requirements_calendar.txt` (PyMuPDF, pip selects Python-compatible version); use same GUI interpreter. No production package updates.
+- Actual supplied 49-page 20261209_starter_all.pdf: final data as at 2026-12-08 11:30, HV, nine races, page 48 lists 61 later fixtures (34 ST / 27 HV) 2026-12-13 to 2027-07-14; matched visual page and extraction. CSV preview includes current meeting plus remaining dates. Not full historical season.
+- Tests performed: seven unittest methods passed (real PDF identity/count/fixtures, wrong date/course, bad PDF, diff preservation of past, stale version rollback, review next guard, mocked DB save, URL); Python 3.9 grammar check passed; AST comparison vs Rev 1.5 shows only build_calendar_controls, download_calendar, detect_calendar_card and poll changed (poll label only). Linux Python 3.13 with PyMuPDF 1.26.7; no Windows/Python 3.9 runtime, GUI runtime, real MySQL, live download, other date PDFs, production regression or automated scheduler tested. Season-final empty fixture list fails closed. Future changed next date may require manual official notice check/import; no guarantee of detecting a cancellation from absent PDF.
+- Install: back up GUI/module/docs, extract ZIP to scrap; install optional PDF requirement in GUI Python. Import latest known PDF first; verify source and log before scraping. Rollback restore backed-up GUI/module/docs (Rev 1.4 avoids pilot entirely); leave independent tables/archives unused rather than drop data. No publication history change. User-side Project Sources sync required.
