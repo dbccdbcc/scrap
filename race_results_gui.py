@@ -6,7 +6,7 @@ import queue
 import threading
 import subprocess
 from pathlib import Path
-from datetime import date
+from datetime import date, datetime, timezone, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -142,7 +142,7 @@ class App:
         style.configure('Treeview', rowheight=25)
         frame = ttk.Frame(root, padding=10)
         frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Horse Racing Manager V6 — GUI fix 2', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Horse Racing Manager V6', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='Historical results • Race cards • Model training • Predictions').pack(anchor='w', pady=(2,8))
         self.status = tk.StringVar(value='Ready')
         self.elapsed = tk.StringVar(value='Elapsed: 00:00:00')
@@ -219,6 +219,9 @@ class App:
         self.build_model_tabs(tabs)
         self.build_live_tab(tabs)
         self.build_confidence_tab(tabs)
+        self.build_patreon_tab(tabs)
+        from database_backup_gui import add_backup_tab
+        add_backup_tab(self, tabs)
         self.log_window = None
         self.expanded_log = None
         self.layout_file = BASE / 'outputs' / 'gui_layout_v6_fix2.json'
@@ -666,6 +669,115 @@ class App:
         for k,l,w in zip(cols,['Year','Group','Races','Hits','Hit rate','Mean probability'],[65,155,75,75,95,125]):
             self.conf_tree.heading(k,text=l); self.conf_tree.column(k,width=w,anchor='center')
         self.conf_tree.pack(fill='both',expand=True); self.refresh_confidence()
+
+    def build_patreon_tab(self, tabs):
+        pane = ttk.Frame(tabs, padding=8)
+        tabs.add(pane, text='Patreon Reporting')
+        ttk.Label(pane, text='Patreon Reporting', font=('Segoe UI', 15, 'bold')).pack(anchor='w')
+        cutoff = ttk.Frame(pane); cutoff.pack(fill='x', pady=(4, 2))
+        self.patreon_before = tk.StringVar(value='')
+        ttk.Label(cutoff, text='Before (HK date, exclusive):').pack(side='left', padx=(0, 6))
+        ttk.Entry(cutoff, textvariable=self.patreon_before, width=13).pack(side='left', padx=(0, 6))
+        ttk.Label(cutoff, text='Blank = exclude today (HK).').pack(side='left')
+        row = ttk.Frame(pane); row.pack(fill='x', pady=2)
+        self.button(row, 'Run Data Audit', lambda: self.run_patreon_job('audit'))
+        self.button(row, 'Run Analytics', lambda: self.run_patreon_job('analytics'))
+        row = ttk.Frame(pane); row.pack(fill='x', pady=2)
+        self.button(row, 'Export ChatGPT Report', lambda: self.run_patreon_job('report'))
+        self.button(row, 'Generate Article Packs', lambda: self.run_patreon_job('posts'))
+        row = ttk.Frame(pane); row.pack(fill='x', pady=2)
+        self.button(row, 'Open latest Audit folder', lambda: self.open_patreon_folder('audit'))
+        self.button(row, 'Open latest Analytics folder', lambda: self.open_patreon_folder('analytics'))
+        ttk.Label(pane, text='Audit/Analytics use the cutoff above. Export/Articles use their existing saved-run defaults.').pack(anchor='w', pady=(3,0))
+        ttk.Label(pane, text='Review the Activity log. Structural PASS is not official verification; nothing is published.').pack(anchor='w')
+
+    def open_patreon_folder(self, kind):
+        """Browse the newest timestamped run, including failed/incomplete runs."""
+        if self.busy:
+            return
+        if kind not in ('audit', 'analytics'):
+            raise ValueError('Unknown reporting folder')
+        parent = BASE / 'outputs' / 'patreon' / kind
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+            runs = []
+            for path in parent.iterdir():
+                if not path.is_dir() or len(path.name) != 22:
+                    continue
+                try:
+                    stamp = datetime.strptime(path.name, '%Y%m%dT%H%M%S%fZ')
+                except ValueError:
+                    continue
+                if stamp.strftime('%Y%m%dT%H%M%S%fZ') == path.name:
+                    runs.append((stamp, path))
+            target = max(runs, key=lambda item: item[0])[1] if runs else parent
+            if sys.platform == 'win32':
+                os.startfile(str(target))
+            else:
+                subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', str(target)])
+            if not runs:
+                self.append_log('No timestamped ' + kind + ' run yet; opened output root.')
+            self.append_log('Opened ' + kind + ' folder: ' + str(target))
+        except OSError as exc:
+            messagebox.showerror('Open reporting folder', str(exc), parent=self.root)
+
+    def run_patreon_job(self, job):
+        if self.busy:
+            return
+        script, label = {
+            'audit': ('patreon_data_audit.py', 'Patreon Data Audit'),
+            'analytics': ('patreon_analytics.py', 'Patreon Analytics'),
+            'report': ('patreon_chatgpt_report.py', 'ChatGPT Report Export'),
+            'posts': ('patreon_posts.py', 'Patreon Article Packs'),
+        }[job]
+        args = []
+        if job in ('audit', 'analytics'):
+            before = self.patreon_before.get().strip()
+            if before:
+                try:
+                    cutoff = date.fromisoformat(before)
+                    if cutoff.isoformat() != before:
+                        raise ValueError('Use YYYY-MM-DD')
+                except ValueError:
+                    messagebox.showerror('Invalid cutoff', 'Enter a valid date (YYYY-MM-DD), or leave blank.', parent=self.root)
+                    return
+                today_hk = datetime.now(timezone(timedelta(hours=8))).date()
+                if cutoff > today_hk:
+                    if not messagebox.askyesno('Include recent races?',
+                        'This cutoff includes Hong Kong today or later. Confirm all included race results are complete and stored. Continue?', parent=self.root):
+                        return
+                args = ['--before', before]
+        def action():
+            path = BASE / 'patreon_reporting' / script
+            if not path.is_file():
+                raise FileNotFoundError(path)
+            # Match the BAT's preferred Windows Python 3.9; otherwise use the GUI interpreter.
+            interpreter = sys.executable
+            local = os.environ.get('LOCALAPPDATA')
+            if sys.platform == 'win32' and local:
+                preferred = Path(local) / 'Programs' / 'Python' / 'Python39' / 'python.exe'
+                if preferred.is_file():
+                    interpreter = str(preferred)
+            self.emit('--- ' + label + ' ---')
+            self.emit('Python: ' + interpreter)
+            self.emit(str(path) + (' ' + ' '.join(args) if args else ' (default arguments)'))
+            env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
+            with subprocess.Popen([interpreter, '-u', str(path), *args], cwd=BASE, env=env,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                    encoding='utf-8', errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
+                for line in proc.stdout:
+                    self.emit(line.rstrip())
+                code = proc.wait()
+            if code:
+                detail = {
+                    ('audit', 2): 'Structural gate failed; review audit output.',
+                    ('analytics', 2): 'Structural gate failed; no analytical charts generated.',
+                    ('analytics', 3): 'Statistics saved but chart generation failed.',
+                    ('analytics', 4): 'Analytics saved but ChatGPT report export failed.',
+                }.get((job, code), 'See the preceding output for details.')
+                raise RuntimeError(f'{label} exited with code {code}. {detail}')
+            self.emit(f'Completed: {label}. Review saved output before use.')
+        self.launch(action, refresh_dates=False, label=label)
 
     def refresh_confidence(self):
         import csv

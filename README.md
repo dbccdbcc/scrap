@@ -1,6 +1,6 @@
 # RaceLens HK｜賽馬數據透視 — 現行系統操作指南
 
-更新：2026-12-09｜文件 Revision 1.2｜Production V5.5.1；Analytics 1.1；Research V6（非正式模型）
+更新：2026-12-09｜文件 Revision 1.4｜Production V5.5.1；Analytics 1.1；Research V6（非正式模型）
 
 本指南以 2026-12-09 上傳的 `scrap.zip` 原始碼及 20 份舊 README 為準，配合三份 Project 交接文件。這不是本機安裝驗證；不需要為文件更新而重新訓練、安裝套件或執行 SQL。
 
@@ -78,7 +78,25 @@ python future_race_prediction_v5.py --date YYYY-MM-DD --course HV --write-db
 
 ## 5. Patreon Analytics：每次賽後
 
-根目錄 BAT：
+GUI 更新（Rev 1.3）：關閉 GUI，備份並替換 `race_results_gui.py`；以 `launch_gui.bat` 正常開啟，選擇 **Patreon Reporting**。四個按鈕直接啟動下表對應的 Python 入口，輸出即時顯示於 Activity log，不需另開 CMD 或按鍵結束。
+
+| GUI 按鈕 | 功能 |
+|---|---|
+| Run Data Audit | 獨立 Audit |
+| Run Analytics | 完整分析、圖表及既有自動匯出流程 |
+| Export ChatGPT Report | 最新 saved run 的 JSON；失敗不退回舊 run |
+| Generate Article Packs | 最新完整雙語圖表 run 的模板文章（可能比最新 run 舊，須核對 log 路徑） |
+
+`Before (HK date, exclusive)` 可留空以保留原有預設；只適用於 Audit/Analytics，輸入香港今日之後的日期會先確認。其他兩個按鈕沿用原程式預設 run 選擇。指定 run、重繪、no-charts 等進階參數仍可用 BAT。GUI 同時只允許一項工作，非零 exit code 顯示失敗，不繞過任何 gate。Patreon GUI 優先使用 BAT 指定的本機 Python 3.9 路徑，否則用 GUI interpreter；log 列出實際 interpreter。
+
+GUI Rev 1.4 新增兩個資料夾捷徑：
+
+- `Open latest Audit folder`：開啟 `outputs/patreon/audit/` 最新 UTC 時間戳 run，查看 `race_quality.csv`、`audit_summary.json` 等。
+- `Open latest Analytics folder`：開啟 `outputs/patreon/analytics/` 最新 UTC 時間戳 run，查看 CSV、Research Report JSON、雙語 PNG 及其他輸出。
+- 以資料夾名稱的 UTC 時間戳排序，不以修改時間或 PASS 狀態篩選；最新失敗或未完成 run 亦會開啟，不會跳到較早成功 run。尚無 run 時開啟（必要時建立）對應輸出根目錄。Activity log 顯示實際路徑。若最新工作在建立 run 前已失敗，現有最新資料夾可能屬於較早工作，須核對 log。
+- 兩掣不受 cutoff 影響，執行工作時鎖定；只開啟資料夾，不重新計算。文章生成器仍可能選較早完整雙語 run，如需找該次文章請依 log 顯示路徑。
+
+根目錄 BAT（保留作備用及進階操作）：
 
 | 指令 | 用途 |
 |---|---|
@@ -131,4 +149,6 @@ Analytics exit codes：0 完成；1 一般錯誤；2 結構 FAIL；3 統計保�
 
 ## 7. 文件更新與回復
 
-本次只更新六份文件；不搬移程式、不改 model、DB、BAT 或統計。建議先備份現有 20 份 README，將六份新文件置於 scrap 根目錄；舊 README 可在確認後移入獨立文件備份（不要搬 Python）。`scrap.zip` 原件亦可作原文回復。Project Sources 只需同步三份共用文件，另可加入架構及研究指南作技術參考。以後更新先核對實際 code、列明修改及測試、保存 rollback；詳見 CHANGELOG。
+Rev 1.2 曾只更新六份文件；Rev 1.3 新增 Patreon GUI 分頁，並更新相關文件；不搬移程式、不改 model、DB、BAT 或統計。建議先備份現有 20 份 README，將六份新文件置於 scrap 根目錄；舊 README 可在確認後移入獨立文件備份（不要搬 Python）。`scrap.zip` 原件亦可作原文回復。Project Sources 只需同步三份共用文件，另可加入架構及研究指南作技術參考。以後更新先核對實際 code、列明修改及測試、保存 rollback；詳見 CHANGELOG。
+
+Rev 1.4：只替換 GUI 及四份相關文件，新增輸出資料夾捷徑；保留原有四個執行按鈕、BAT、模型及統計。

@@ -1,6 +1,6 @@
 # RaceLens HK — 系統架構及程式依賴
 
-2026-12-09｜文件 Revision 1.2｜來源：scrap.zip 靜態原始碼、BAT、原有 README 及 Project 交接。
+2026-12-09｜文件 Revision 1.4｜來源：scrap.zip 靜態原始碼、BAT、原有 README 及 Project 交接。
 
 ## 1. 系統分層（現行路徑不變）
 
@@ -13,12 +13,18 @@ launch_gui.bat → race_results_gui.py
   Prediction History → prediction_history_v54.py / diagnostics_v551.py
   Confidence         → confidence_v55.py
   Backtest           → backtest_v5.py / jockey_ablation_v51.py / research_v52/v53/v6.py
+  Patreon Reporting  → patreon_reporting/patreon_data_audit.py
+                     → patreon_reporting/patreon_analytics.py
+                     → patreon_reporting/patreon_chatgpt_report.py
+                     → patreon_reporting/patreon_posts.py
 
 run_patreon_*.bat → patreon_reporting/ (與模型訓練、推論獨立)
   audit → analytics → charts + descriptions + optional posts → report exporter
 ```
 
-GUI 以同一 interpreter 啟動子程序，一次一項工作；訓練不可透過 GUI 取消。PATREON BAT 的 interpreter 選擇與 GUI 不同，見 README。
+GUI 既有模型工作以同一 interpreter 啟動子程序，一次一項工作；訓練不可透過 GUI 取消。Rev 1.3 Patreon 分頁直接以 subprocess 啟動四個原 Python 入口，不執行 BAT pause；優先 Windows BAT 指定 Python39 路徑，否則 GUI interpreter。共用 launch/worker/Activity log、全域工作鎖及 exit code 錯誤處理，不觸發額外 refresh_dates。Audit/Analytics 可選 exclusive HK cutoff；其餘使用原有 saved-run defaults。BAT 保留。
+
+Rev 1.4：`App.open_patreon_folder(kind)` 以 `outputs/patreon/{audit,analytics}/` 下有效 `YYYYMMDDTHHMMSSffffffZ` UTC 時間戳目錄名稱選最新 run，包括失敗/未完成目錄；無 run 則開啟對應根目錄。Windows 使用 `os.startfile`，macOS/Linux 使用 `open`/`xdg-open`。共用工作鎖；只作檔案瀏覽，不讀 DB 或執行分析；log 顯示實際路徑。若工作在建立 run 之前失敗，最新現有目錄可能屬較早工作。
 
 ## 2. Production 核心
 
@@ -140,4 +146,4 @@ Exporter 含當前及最接近且版本相容、last_date 嚴格較早的 prior 
 
 ## 7. 驗證範圍
 
-本文件根據上傳 ZIP 的靜態 source、20 份 README 及交接資料；沒有執行 GUI、DB、模型推論或訓練，亦不代表本機程式已安裝。原先各版本測試紀錄列於 CHANGELOG，未於本次重跑。
+本文件根據上傳 ZIP 的靜態 source、20 份 README 及交接資料；Rev 1.3 只執行 Linux/Xvfb GUI 與模擬子程序測試，未執行真實 DB、模型推論或訓練，亦不代表本機程式已安裝。原先各版本測試紀錄列於 CHANGELOG，未於本次重跑。

@@ -1,5 +1,5 @@
 # RaceLens HK — Project Master
-Updated: 2026-12-09 | Revision 1.2 | Shared handover baseline
+Updated: 2026-12-09 | Revision 1.4 | Shared handover baseline
 
 ## Purpose and shared working rules
 RaceLens HK｜賽馬數據透視 — 用數據，重新看賽馬。 / See racing through a different lens.
@@ -19,6 +19,7 @@ Patreon: patreon.com/RaceLensHK. Traditional Chinese by default; English when re
 - Local Windows project: `C:\Users\User\Documents\GitHub\scrap`.
 - Python 3.9; MySQL. Existing production model V5.5.1; V6 research is not a production replacement. These are conversation-reported versions, not a live installation inventory.
 - Update results database, run `run_patreon_analytics.bat` with the correct exclusive Hong Kong date cutoff (`--before` defaults to excluding today; use the following date only after confirming the last meeting is complete), upload the new `RaceLensHK_ChatGPT_Report_*.json` to publishing chat. No additional API needed; no retraining required for analytics.
+- GUI Patreon Reporting tab (Rev 1.3 package, installation unconfirmed): Run Data Audit, Run Analytics, Export ChatGPT Report and Generate Article Packs invoke the same existing Python entries as the four BATs. Logs and global single-job lock are shared; optional exclusive HK cutoff for audit/analytics only. Export uses latest run, posts uses latest complete bilingual run (may be older); check paths. BATs retained for explicit folders and advanced options. No model/statistical change.
 - Upload the full Research Report, not `analytics_summary.json`. For a structural FAIL, provide the latest `race_quality.csv` and relevant database rows; do not publish or bypass the gate. A PASS only establishes the internal structural check, not official completeness.
 - `run_patreon_chatgpt_report.bat`: re-export existing eligible analytics. `run_patreon_posts.bat`: optional fixed-template article generator, not needed for preferred editorial workflow.
 - Audit structural gate must PASS before export. Investigate anomalous rows; never bypass gate or automatically classify all blank results as withdrawals.
@@ -57,3 +58,9 @@ Read all three shared files before substantive work. At each completed change, p
 - Current snapshot confirms clean-member CSV opt-in GUI code and report exporter integration are present; Windows behavior and installed model files not verified. Static source shows GUI launches V5.2/V5.3/V6 and Quick test writes Production model files. Do not click Quick test without approval and backup.
 - No source code, BAT, database, model, statistical method, folder structure or publication status changed. No re-training required for this document-only change.
 - Legacy `train_model.py`, `scrape_race_results.py`, `race_results.csv`, `raceDate.csv` are archive candidates only; no file movement/deletion approved or performed. Retain all current modules and tests.
+
+- GUI update package: `RaceLensHK_Patreon_GUI_Update.zip`. Linux/Xvfb GUI with mock reporting entry points and Python 3.9 syntax/AST comparison passed; live Windows, actual reporting data and MySQL not tested. Back up and replace GUI only, plus four updated documents; verify installation before treating as current.
+
+## GUI output folder shortcuts — Rev 1.4 (2026-12-09)
+- Patreon Reporting adds `Open latest Audit folder` and `Open latest Analytics folder`; opens newest UTC timestamped run (including failed/incomplete), or corresponding output root if no run exists. No cutoff or recalculation. Check log path; a failure before run creation can leave an older run as newest. Article packs may belong to an older complete bilingual run.
+- Package `RaceLensHK_Patreon_GUI_Rev1.4.zip`; replaces GUI and four documents only. Python 3.9 grammar, AST comparison and Linux/Xvfb six-button layout/dispatch tests passed with mocked folder launcher and DB dates. Actual Windows Explorer and live DB not tested. Model and statistics unchanged. User-side installation and Project Sources sync pending.

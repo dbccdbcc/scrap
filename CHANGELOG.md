@@ -1,5 +1,5 @@
 # RaceLens HK — Change Log
-Updated: 2026-12-09 | Revision 1.2 | Shared change register
+Updated: 2026-12-09 | Revision 1.4 | Shared change register
 
 This combines the original conversation-based register, historical README release notes and a static audit of the 2026-12-09 uploaded source ZIP. It is not a verified inventory of the live Windows installation. Historical test claims below are attributed to source release notes and were not rerun for this documentation update.
 
@@ -76,3 +76,17 @@ Exact historical release dates not supplied in the README text; listed in versio
 - No new prediction, retraining, SQL execution, article or publication. Original README files not deleted. No installation claims.
 - User-side action: back up 20 legacy README files, extract six documents into existing scrap root (replace documents only), replace the old shared copies of `PROJECT_MASTER.md` and `CHANGELOG.md` in Project Sources; publication register unchanged. Rollback: restore old README from original ZIP and previous three registers from backup.
 - Outstanding technical issues above remain open.
+
+## 2026-12-09 — AI Model & System: Patreon GUI integration (Rev 1.3)
+
+- Files changed: `race_results_gui.py`, `README.md`, `SYSTEM_ARCHITECTURE.md`, `PROJECT_MASTER.md`, `CHANGELOG.md`. Base: uploaded 2026-12-09 `scrap.zip`; four newly uploaded BATs byte-identical to source ZIP counterparts. No BAT, reporting module, model, schema, feature or statistical changes.
+- Added Patreon Reporting tab with four independent buttons, original entry points, optional exclusive HK cutoff (audit/analytics), confirmation when cutoff includes HK today or later, existing worker/log/lock, explicit nonzero exit handling. Python39 preferred on Windows like BAT; fallback GUI interpreter, not a fresh PATH lookup. Export and posts keep existing different default run selection. Nothing published automatically.
+- Actual tests: Python 3.9 grammar via AST parse; all original module functions and App methods unchanged by AST comparison, __init__ differs only by added tab call. Two automated unittest methods passed under Linux/Xvfb: GUI startup with mocked DB dates, 760×600 button visibility, all four actual subprocess dispatches to temporary dummy scripts, cutoff argument/default/invalid input/cancel confirmation, disabled buttons while busy, exit codes 1/2/3/4 and missing-script error. An initial test assertion compared a Tcl state object directly to a string; corrected the test to compare string representation and reran successfully. No actual analytics/DB or model inference regression tests; no Windows test.
+- User validation: close GUI, back up current `race_results_gui.py` and four docs, extract update ZIP into existing root, launch normally, run Data Audit first and inspect log/output. Keep BATs, `.env`, outputs, all reporting Python and existing models. Rollback: restore GUI and docs from backup. Publication history and research guide unchanged; Project Sources replacement remains user-side.
+
+## 2026-12-09 — AI Model & System: Patreon output folder shortcuts (Rev 1.4)
+
+- Base: Rev 1.3 GUI update. Files changed: `race_results_gui.py`, `README.md`, `SYSTEM_ARCHITECTURE.md`, `PROJECT_MASTER.md`, `CHANGELOG.md`. Added two folder buttons and one method; existing reporting dispatch, cutoff, production model, feature/statistical logic, BATs and DB unchanged.
+- Open newest valid UTC timestamped audit/analytics directory by name (not mtime or success status), including failed/incomplete runs. No run: create/open corresponding output root; log actual path. No fallback to older successful run. If failure predates directory creation, latest existing directory can be from a prior job; verify log. Buttons share existing busy lock.
+- Tests actually performed: Python 3.9 AST parse; AST comparison confirmed all existing App methods unchanged except `build_patreon_tab`, and all other module nodes unchanged. Linux/Xvfb Tk GUI at 760x600 with mocked date retrieval: all six buttons visible; actual button invocation with mocked opener tested no-run fallback, newest timestamps over unrelated directory, newest incomplete directory over older populated one, busy guard, mocked Windows os.startfile path and OSError dialog. All assertions passed. No actual file manager launch, Windows GUI, live DB, analytics or model inference tested.
+- Install: close GUI, back up GUI and four docs, extract Rev 1.4 ZIP into existing scrap root and replace matching files. Rollback: restore those five files from backup or Rev 1.3 package. No retraining/new dependency. Project Sources replacement remains user-side; publication history/research guide unchanged.

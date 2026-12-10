@@ -1,0 +1,10 @@
+RaceLens HK - Database Backup Rev 1.5 candidate
+
+1. Close the existing GUI.
+2. Extract the contents of this ZIP into C:\Users\User\Documents\GitHub\scrap.
+3. Double-click install_database_backup.bat. Stop if it reports failure.
+4. Launch launch_gui.bat normally. Use Database Backup > Create Full Backup.
+5. File verification is not a restore test. Copy SQL and checksum to independent storage.
+6. Rollback: restore original GUI from the printed gui_source path after closing GUI.
+
+No existing Python program is distributed as a replacement; the guarded installer patches the current local GUI. Docs are candidates for review and syncing after installation. Tests are optional and are not executed by installer.
